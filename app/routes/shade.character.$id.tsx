@@ -12,6 +12,11 @@ import { CharacterAvatar, GenerateAvatarButton } from "../components/CharacterAv
 const STATS = ["hp", "atk", "def", "spd"] as const;
 type StatKey = (typeof STATS)[number];
 
+const CLASSES = [
+  ["phoenix", "Phoenix"], ["dphoenix", "Dark Phoenix"], ["dragon", "Dragon"],
+  ["ddragon", "Dark Dragon"], ["kies", "Kies"],
+] as const;
+
 /**
  * One character's sheet: what they are, where every stat number comes from,
  * and the controls that only apply to them.
@@ -80,6 +85,24 @@ export default function CharacterDetailPage() {
       await Promise.all([load(), refresh()]);
     } catch (e: any) {
       setError(e?.message || "Respec failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // One class change for a character that was created on the player's behalf
+  // and played itself until they arrived. Level and XP stay; points refund.
+  const [rebuildClass, setRebuildClass] = useState<string>("");
+  const rebuild = async () => {
+    if (!rebuildClass || !confirm("Rebuild into this class? You keep your level and XP, every stat point is refunded, and you can only do this once.")) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await apiClient.post("/game/character/rebuild", { characterId: id, class: rebuildClass });
+      setAlloc({ hp: 0, atk: 0, def: 0, spd: 0 });
+      setNotice("Rebuilt. Level and XP kept — spend your points.");
+      await Promise.all([load(), refresh()]);
+    } catch (e: any) {
+      setError(e?.message || "Rebuild failed");
     } finally {
       setBusy(false);
     }
@@ -172,6 +195,27 @@ export default function CharacterDetailPage() {
           </div>
         </div>
       </div>
+
+      {character.free_rebuild ? (
+        <div className="p-4 rounded-xl bg-gradient-to-br from-shade-black-800 to-shade-black-900 border border-amber-500/40">
+          <h2 className="text-lg font-bold neon-text mb-1">Make it yours</h2>
+          <p className="text-xs text-shade-ash mb-3">
+            This character was built for you and has been levelling while you were away.
+            Pick any class once: you keep Lv.{character.level} and all XP, and every stat point is refunded.
+          </p>
+          <div className="flex gap-2">
+            <select value={rebuildClass} onChange={(e) => setRebuildClass(e.target.value)}
+              className="flex-1 px-2 py-2 rounded-lg text-sm bg-shade-black-950 border border-shade-red-800/50 text-shade-red-100">
+              <option value="">Choose a class…</option>
+              {CLASSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+            <button onClick={rebuild} disabled={busy || !rebuildClass}
+              className="px-3 py-2 rounded-lg text-sm font-bold bg-gradient-to-r from-amber-600 to-amber-400 text-black disabled:opacity-50">
+              Rebuild
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Allocation: one compact row per stat rather than a stacked card each. */}
       <div className="p-4 rounded-xl bg-gradient-to-br from-shade-black-800 to-shade-black-900 border border-shade-red-800/50">

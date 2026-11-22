@@ -3,6 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { Bindings } from '../bindings';
 import { authMiddleware } from './middleware/auth';
+import { endAutopilot } from '../core/autopilot';
 import type { AuthenticatedUser } from './middleware/auth';
 import { firstAccessSchema, customizeCharacterSchema } from '../shared/schemas/game';
 import { MAX_LEVEL, getTotalStatPointsForLevel, getAllLevelAchievementsUpTo, getXpForLevel } from '../core/leveling';
@@ -57,6 +58,7 @@ const game = new Hono<App>();
 
 // All routes in this file are protected
 game.use('*', authMiddleware);
+game.use('*', endAutopilot);
 
 
 // Helper to check if user is a special account
@@ -871,8 +873,8 @@ game.delete('/character/:id', async (c) => {
     return c.json({ message: 'Character deleted. Slot is now available for a new character.', slot: character.slot_number });
 });
 
-import { allocatePointsSchema, respecSchema } from '../shared/schemas/game';
-import { STAMINA_BONUS_SUBQUERY, statGainFromPoints, PCT_PER_STAT_POINT } from '../core/abilities';
+import { allocatePointsSchema, respecSchema, rebuildCharacterSchema } from '../shared/schemas/game';
+import { allocateStatement, respecStatement } from '../core/stat-points';
 
 // Allocate stat points
 game.post('/character/allocate-points', zValidator('json', allocatePointsSchema), async (c) => {
@@ -897,44 +899,7 @@ game.post('/character/allocate-points', zValidator('json', allocatePointsSchema)
         return c.json({ error: 'Invalid number of points to allocate.' }, 400);
     }
 
-    // Per-point gains:
-    //   HP  = +100 each
-    //   SPD = +2 each
-    //   ATK/DEF = +10% of the class BASE stat each (10 points = +100% = +base)
-    const base = BASE_STATS[character.class] ?? BASE_STATS.phoenix;
-    const HP_PER_POINT = 100;
-    const SPD_PER_POINT = 2;
-    const hpGain = pointsToAllocate.hp * HP_PER_POINT;
-    // PCT_PER_STAT_POINT of the class base per point (raised from 1% to 10%),
-    // the same rate ability attack/defence converts at, so a point bought with
-    // currency and a point earned by levelling are worth the same.
-    const atkGain = statGainFromPoints(pointsToAllocate.atk, base.atk);
-    const defGain = statGainFromPoints(pointsToAllocate.def, base.def);
-    await db.prepare(`
-        UPDATE characters
-        SET
-            hp = hp + ?,
-            atk = atk + ?,
-            def = def + ?,
-            spd = spd + ?,
-            -- Recorded as points too: the pool has to be recomputable, because
-            -- the max-level bonus changes it when another character hits 300.
-            health_skill_points = health_skill_points + ?,
-            max_health = max_health + ?,
-            current_health = current_health + ?,
-            unspent_stat_points = unspent_stat_points - ?
-        WHERE id = ?
-    `).bind(
-        hpGain,
-        atkGain,
-        defGain,
-        pointsToAllocate.spd * SPD_PER_POINT,
-        pointsToAllocate.hp,   // health_skill_points: the count, not the gain
-        hpGain,
-        hpGain,
-        totalPointsToSpend,
-        character.id
-    ).run();
+    await allocateStatement(db, character, pointsToAllocate).run();
 
     return c.json({ message: 'Stat points allocated successfully.' });
 });
@@ -956,31 +921,39 @@ game.post('/character/respec', zValidator('json', respecSchema), async (c) => {
         return c.json({ error: 'Character not found or does not belong to you.' }, 404);
     }
 
-    const base = BASE_STATS[ch.class] ?? BASE_STATS.phoenix;
-    const budget = getTotalStatPointsForLevel(ch.level);
-
-    await db.prepare(`
-        UPDATE characters
-        SET
-            hp = ?, atk = ?, def = ?, mp = ?, spd = ?,
-            attack_skill_points = 0, defense_skill_points = 0, health_skill_points = 0,
-            energy_skill_points = 0, stamina_skill_points = 0,
-            max_health = ?, current_health = ?,
-            max_energy = 20, current_energy = 20,
-            -- Respec refunds stat points; it must not confiscate bought
-            -- abilities, so the Stamina Stone bonus is added back.
-            max_stamina = 5 + ${STAMINA_BONUS_SUBQUERY},
-            current_stamina = 5 + ${STAMINA_BONUS_SUBQUERY},
-            unspent_stat_points = ?
-        WHERE id = ?
-    `).bind(
-        base.hp, base.atk, base.def, base.mp, base.spd,
-        base.hp, base.hp,
-        budget,
-        ch.id
-    ).run();
+    const { budget, stmt } = respecStatement(db, ch);
+    await stmt.run();
 
     return c.json({ message: 'Points reset — all stat points refunded.', unspent_stat_points: budget });
+});
+
+// Rebuild: a one-time class change for a character created on the owner's
+// behalf (free_rebuild). It is a respec into the new class, so every level and
+// XP point earned on autopilot is kept and the full point budget is refunded.
+game.post('/character/rebuild', zValidator('json', rebuildCharacterSchema), async (c) => {
+    const user = c.get('user');
+    const { characterId, class: newClass } = c.req.valid('json');
+    const db = c.env.DB;
+
+    const ch = await db
+        .prepare('SELECT id, level, free_rebuild FROM characters WHERE id = ? AND user_id = ?')
+        .bind(characterId, user.id)
+        .first<{ id: string; level: number; free_rebuild: number | null }>();
+
+    if (!ch) {
+        return c.json({ error: 'Character not found or does not belong to you.' }, 404);
+    }
+    if (!ch.free_rebuild) {
+        return c.json({ error: 'This character has already been rebuilt.' }, 409);
+    }
+
+    const { budget, stmt } = respecStatement(db, { id: ch.id, class: newClass, level: ch.level });
+    await db.batch([
+        stmt,
+        db.prepare('UPDATE characters SET free_rebuild = 0, autopilot = 0 WHERE id = ?').bind(ch.id),
+    ]);
+
+    return c.json({ message: 'Character rebuilt — level and XP kept, all stat points refunded.', class: newClass, unspent_stat_points: budget });
 });
 
 

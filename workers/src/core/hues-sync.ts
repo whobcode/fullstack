@@ -73,6 +73,9 @@ export async function syncHuesMembers(env: Bindings): Promise<{ created: number;
                     'INSERT INTO users (id, email, username, email_verified, password_hash, created_at) VALUES (?, ?, ?, ?, ?, coalesce(?, CURRENT_TIMESTAMP))'
                 ).bind(userId, m.email, username, !!m.verified, `8hues:${m.pass_hash}:${m.pass_salt}`, toSqlTimestamp(m.created_at)),
                 characterStmt,
+                // Created on their behalf: it plays itself until they arrive,
+                // and they get one class change to make it their own.
+                db.prepare('UPDATE characters SET autopilot = 1, free_rebuild = 1 WHERE id = ?').bind(characterId),
                 db.prepare('INSERT INTO trophies (character_id) VALUES (?)').bind(characterId),
             ]);
             created += 1;

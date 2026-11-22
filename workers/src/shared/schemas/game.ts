@@ -42,6 +42,11 @@ export const customizeCharacterSchema = z
 
 export type CustomizeCharacterInput = z.infer<typeof customizeCharacterSchema>;
 
+export const rebuildCharacterSchema = z.object({
+    characterId: z.string().uuid({ message: 'Invalid character ID' }),
+    class: z.enum(['phoenix', 'dphoenix', 'dragon', 'ddragon', 'kies']),
+});
+
 export type AllocatePointsInput = z.infer<typeof allocatePointsSchema>;
 
 export const createBattleSchema = z.object({

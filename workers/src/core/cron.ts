@@ -3,6 +3,8 @@ import { checkForLevelUp } from "./leveling";
 import { applyResourceRegeneration } from "./regen";
 import { runBotAttacks, runBotHitlistClaims, runBotBounties } from "./bots";
 import { syncHuesMembers } from "./hues-sync";
+import { cullBotsForNewMembers } from "./bot-culls";
+import { runAutopilot } from "./autopilot";
 
 interface CharacterWithLedger {
     id: string;
@@ -21,6 +23,22 @@ export async function handleScheduled(env: Bindings) {
         if (created || pending) console.log(`8hues sync: created ${created}, ${pending} still pending`);
     } catch (e) {
         console.error('8hues sync error:', e);
+    }
+
+    // Each new human account replaces one bot, weakest first.
+    try {
+        const culled = await cullBotsForNewMembers(env);
+        if (culled) console.log(`Bot cull: removed ${culled} bots`);
+    } catch (e) {
+        console.error('Bot cull error:', e);
+    }
+
+    // Characters whose owner has not shown up yet spend their own points.
+    try {
+        const n = await runAutopilot(env);
+        if (n) console.log(`Autopilot: spent points for ${n} characters`);
+    } catch (e) {
+        console.error('Autopilot error:', e);
     }
 
     console.log('Cron job started: Awarding offline XP');

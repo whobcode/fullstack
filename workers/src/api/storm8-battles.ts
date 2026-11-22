@@ -16,6 +16,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { Bindings } from '../bindings';
 import { authMiddleware } from './middleware/auth';
+import { endAutopilot } from '../core/autopilot';
 import type { AuthenticatedUser } from './middleware/auth';
 import {
   resolveBattle,
@@ -60,6 +61,7 @@ const storm8 = new Hono<App>();
 
 // All routes require authentication
 storm8.use('*', authMiddleware);
+storm8.use('*', endAutopilot);
 
 // Resolve which of the user's characters is acting. An explicit ?character_id=
 // wins; otherwise we use the user's chosen active character; otherwise slot 1.
