@@ -377,7 +377,7 @@ auth.post('/magic-link/request', zValidator('json', magicLinkRequestSchema), asy
   const { email } = c.req.valid('json');
   const db = c.env.DB;
   const resendApiKey = c.env.RESEND_API_KEY;
-  const appUrl = c.env.APP_URL || 'https://hwmnbn.me';
+  const appUrl = c.env.APP_URL || 'https://shade.hwmnbn.me';
 
   if (!resendApiKey) {
     console.error('RESEND_API_KEY not configured');
@@ -539,7 +539,7 @@ auth.post('/password-reset/request', zValidator('json', passwordResetRequestSche
   const { email } = c.req.valid('json');
   const db = c.env.DB;
   const resendApiKey = c.env.RESEND_API_KEY;
-  const appUrl = c.env.APP_URL || 'https://hwmnbn.me';
+  const appUrl = c.env.APP_URL || 'https://shade.hwmnbn.me';
 
   if (!resendApiKey) {
     console.error('RESEND_API_KEY not configured');
