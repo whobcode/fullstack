@@ -3,6 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { deleteCookie } from 'hono/cookie';
 import type { Bindings } from '../bindings';
 import { authMiddleware } from './middleware/auth';
+import { buildInitialCharacter, SPECIAL_USERNAMES } from './auth';
 import type { AuthenticatedUser } from './middleware/auth';
 import { updateProfileSchema } from '../shared/schemas/profile';
 import {
@@ -60,7 +61,31 @@ users.get('/me', authMiddleware, async (c) => {
   const user = c.get('user');
   const db = c.env.DB;
 
-  const character = await db.prepare('SELECT id FROM characters WHERE user_id = ?').bind(user.id).first<{id: string}>();
+  let character = await db.prepare('SELECT id FROM characters WHERE user_id = ?').bind(user.id).first<{id: string}>();
+
+  // Every sign-up path here creates a character alongside the user, so a user
+  // without one used to be impossible. It is not any more: cftwit now writes
+  // users rows directly (it is taking over the apex, and a signup there that
+  // made no shade account would stop the game gaining players), and it
+  // deliberately does not roll the character itself — doing so would put the
+  // game's classes, base stats and gamertag rules in a second codebase that
+  // drifts. So it is minted here instead, on first game access, from the one
+  // implementation that owns those rules.
+  if (!character) {
+    try {
+      const characterId = crypto.randomUUID();
+      const characterStmt = await buildInitialCharacter(db, characterId, user.id, user.username, SPECIAL_USERNAMES.includes(user.username.toLowerCase()));
+      await db.batch([
+        characterStmt,
+        db.prepare('INSERT INTO trophies (character_id) VALUES (?)').bind(characterId),
+      ]);
+      character = { id: characterId };
+    } catch (error) {
+      // Not fatal: the rest of the profile still loads, and the next request
+      // tries again. Failing the whole call would lock the player out entirely.
+      console.error('Lazy character creation failed for', user.id, error);
+    }
+  }
   const account = await db.prepare('SELECT (password_hash IS NOT NULL) AS has_password, shade_avatar_url, active_character_id, defense_character_id FROM users WHERE id = ?').bind(user.id).first<{ has_password: number; shade_avatar_url: string | null; active_character_id: string | null; defense_character_id: string | null }>();
 
   return c.json({ data: { ...user, characterId: character?.id, has_password: !!account?.has_password, shade_avatar_url: account?.shade_avatar_url ?? null, active_character_id: account?.active_character_id ?? null, defense_character_id: account?.defense_character_id ?? null } });
