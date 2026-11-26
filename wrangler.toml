@@ -6,11 +6,20 @@ compatibility_date = "2025-12-12"
 compatibility_flags = ["nodejs_compat"]
 main = "workers/app.ts"
 
-# Custom Domain Configuration
-# Configure hwmnbn.me as the custom domain for this Worker
-# This single route catches all traffic and routes are handled by React Router
+# Hostnames this Worker answers on.
+#
+# hwmnbn.me/* is a route, not a Custom Domain, despite what the old comment here
+# claimed: it matches a path pattern on an existing proxied DNS record. It still
+# catches all apex traffic, and React Router handles the paths behind it.
+#
+# shade.hwmnbn.me IS a Custom Domain, so deploying creates its DNS record. It is
+# being added ahead of cftwit taking over the apex: the game needs a hostname of
+# its own, because cftwit and this Worker both answer /api/users/* and
+# /api/messages/* and cannot share one host. Adding it changes nothing about the
+# apex — both hostnames serve this Worker until the apex is handed over.
 routes = [
-  { pattern = "hwmnbn.me/*", zone_name = "hwmnbn.me" }
+  { pattern = "hwmnbn.me/*", zone_name = "hwmnbn.me" },
+  { pattern = "shade.hwmnbn.me", custom_domain = true }
 ]
 
 # Application Routes (handled by React Router v7)
