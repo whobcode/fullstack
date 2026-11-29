@@ -183,13 +183,70 @@ type GoogleTokenPayload = {
 };
 
 // Decode and verify Google ID token
+// Google's signing keys, cached per isolate. They rotate, so a miss on `kid`
+// refetches rather than trusting a stale set.
+let googleKeys: { fetchedAt: number; keys: JsonWebKey[] } | null = null;
+
+async function googleSigningKeys(force = false): Promise<JsonWebKey[]> {
+  const ONE_HOUR = 3_600_000;
+  if (!force && googleKeys && Date.now() - googleKeys.fetchedAt < ONE_HOUR) {
+    return googleKeys.keys;
+  }
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!res.ok) throw new Error('Could not fetch Google signing keys');
+  const { keys } = await res.json<{ keys: JsonWebKey[] }>();
+  googleKeys = { fetchedAt: Date.now(), keys };
+  return keys;
+}
+
+function b64urlToBytes(s: string): Uint8Array {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=');
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+/**
+ * Verifies a Google ID token: signature first, then claims.
+ *
+ * The signature check is the part that matters. Without it the payload is just
+ * base64 that anyone can author, and `aud` is no defence because the client id
+ * is public — it ships to every browser in VITE_GOOGLE_CLIENT_ID. Checking only
+ * the claims let anyone mint a token for any Google account and be signed in as
+ * them.
+ */
 async function verifyGoogleToken(credential: string, clientId?: string): Promise<GoogleTokenPayload> {
   const parts = credential.split('.');
   if (parts.length !== 3) {
     throw new Error('Invalid token format');
   }
 
-  const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))) as GoogleTokenPayload;
+  const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0]))) as { kid?: string; alg?: string };
+  if (header.alg !== 'RS256') {
+    throw new Error('Unexpected token algorithm');
+  }
+
+  const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+  const signature = b64urlToBytes(parts[2]);
+
+  let verified = false;
+  for (const force of [false, true]) {
+    const keys = await googleSigningKeys(force);
+    const jwk = keys.find((k) => (k as { kid?: string }).kid === header.kid);
+    if (!jwk) continue;
+    const key = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    verified = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, data);
+    break;
+  }
+  if (!verified) {
+    throw new Error('Invalid token signature');
+  }
+
+  const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1]))) as GoogleTokenPayload;
 
   if (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com') {
     throw new Error('Invalid token issuer');
@@ -248,9 +305,40 @@ async function ensureUserFromGoogle(db: D1Database, profile: GoogleTokenPayload)
     };
   }
 
+  const email = profile.email ?? `g_${profile.sub}@google.local`;
+
+  // No Google link yet, but the address may already have an account — someone
+  // who registered with a password, or whose link was made under a different
+  // Google client (the `sub` is not stable across projects). Without this the
+  // code goes straight to INSERT, and users.email is NOT NULL UNIQUE, so the
+  // batch fails the constraint and the person gets a 500 instead of a login.
+  // Gated on email_verified so an unverified address cannot claim an account.
+  if (profile.email && profile.email_verified) {
+    const byEmail = await db
+      .prepare(`SELECT u.id, u.email, u.username, u.avatar_url, c.id as characterId
+                FROM users u LEFT JOIN characters c ON c.user_id = u.id
+                WHERE u.email = ?`)
+      .bind(profile.email)
+      .first<{ id: string; email: string; username: string; avatar_url: string | null; characterId: string | null }>();
+    if (byEmail) {
+      await db
+        .prepare(`INSERT INTO oauth_accounts (id, user_id, provider, provider_account_id, scope, raw_profile_json)
+                  VALUES (?, ?, 'google', ?, ?, ?)`)
+        .bind(crypto.randomUUID(), byEmail.id, profile.sub, 'openid email profile', rawProfileJson)
+        .run();
+      return {
+        id: byEmail.id,
+        email: byEmail.email,
+        username: byEmail.username,
+        characterId: byEmail.characterId,
+        needs_username_confirmation: false,
+        avatar_url: byEmail.avatar_url ?? undefined,
+      };
+    }
+  }
+
   const userId = crypto.randomUUID();
   const characterId = crypto.randomUUID();
-  const email = profile.email ?? `g_${profile.sub}@google.local`;
   const baseUsername = (profile.name || profile.given_name || 'g_user').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'guser';
   const username = await generateUniqueUsername(db, baseUsername);
 
