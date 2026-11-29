@@ -130,7 +130,11 @@ crons = ["*/15 * * * *"] # Every 15 minutes for offline XP accrual
 # Google OAuth
 GOOGLE_CLIENT_ID = "1019646108586-eqejn0hqqee8bb097bg5bg6fudi49lit.apps.googleusercontent.com"
 VITE_GOOGLE_CLIENT_ID = "1019646108586-eqejn0hqqee8bb097bg5bg6fudi49lit.apps.googleusercontent.com"
-APP_URL = "https://hwmnbn.me"
+# The game's own hostname. Every emailed link and OAuth callback is built from
+# this, so it must point at the host the game actually answers on — once cftwit
+# owns the apex, an apex link lands on cftwit, which has no route for
+# /auth/magic-link, /reset-password or /api/auth/oauth/*.
+APP_URL = "https://shade.hwmnbn.me"
 # Game Configuration
 XP_RATE_PER_HOUR = 10
 DAILY_XP_CAP = 240 # 24 hours * 10 XP/hour
