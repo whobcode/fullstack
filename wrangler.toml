@@ -18,7 +18,6 @@ main = "workers/app.ts"
 # /api/messages/* and cannot share one host. Adding it changes nothing about the
 # apex — both hostnames serve this Worker until the apex is handed over.
 routes = [
-  { pattern = "hwmnbn.me/*", zone_name = "hwmnbn.me" },
   { pattern = "shade.hwmnbn.me", custom_domain = true }
 ]
 
