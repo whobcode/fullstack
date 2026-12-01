@@ -622,6 +622,76 @@ auth.post('/magic-link/verify', zValidator('json', magicLinkVerifySchema), async
   }
 });
 
+// Cross-site handoff: trade a one-time token minted by cftwit for a shade
+// session.
+//
+// cftwit owns the hwmnbn.me apex and creates the shade users row on signup,
+// but it never sets a shade password — so those accounts cannot use /login,
+// and the magic link needs a real address, which a cftwit signup may not have.
+// Instead cftwit writes a row into auth_handoffs (migration 0035) for a user
+// it has already authenticated and sends the person here.
+//
+// The browser follows this as a plain navigation, so there is nobody to read a
+// JSON error: every outcome is a redirect, and every failure is the same
+// redirect, because the reason would only ever help someone guessing tokens.
+auth.get('/handoff', async (c) => {
+  const db = c.env.DB;
+  const base = c.env.APP_URL || 'https://shade.hwmnbn.me';
+  const token = c.req.query('token');
+  const fail = () => c.redirect(`${base}/login?error=handoff`, 302);
+
+  if (!token) return fail();
+
+  try {
+    // The raw token stops here: the hash is what the table holds and the only
+    // form of it that may appear in a query or a log line.
+    const tokenHash = await hashToken(token);
+
+    // One statement claims the token and tells us whose it is. Single use and
+    // expiry are both in the WHERE, so two requests racing on one token cannot
+    // both win: D1 serializes them and only the first finds used_at IS NULL.
+    //
+    // Expiry is compared in SQL rather than parsed here on purpose. cftwit
+    // writes expires_at with datetime('now', '+60 seconds'), SQLite's bare
+    // 'YYYY-MM-DD HH:MM:SS'. An ISO-8601 string from JS does not compare
+    // against that: the column is TEXT, so it is a BINARY comparison, and at
+    // index 10 a space (0x20) always sorts below ISO's 'T' (0x54) whatever the
+    // real instant is. CURRENT_TIMESTAMP is the same bare format, so the two
+    // are comparable.
+    const claimed = await db.prepare(`
+      UPDATE auth_handoffs SET used_at = CURRENT_TIMESTAMP
+      WHERE token_hash = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+      RETURNING user_id
+    `).bind(tokenHash).first<{ user_id: string }>();
+
+    if (!claimed) return fail();
+
+    const sessionToken = await createSession(db, claimed.user_id);
+    setCookie(c, 'session_token', sessionToken, {
+      httpOnly: true,
+      secure: c.req.url.startsWith('https://'),
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+
+    // Nothing ever reads a spent row again, and on a 60-second TTL every row
+    // here is garbage within the minute, so sweep the table from the one
+    // endpoint that touches it instead of giving it a cron. Off the response
+    // path: a failed sweep must not cost this person their login.
+    c.executionCtx.waitUntil(
+      db.prepare('DELETE FROM auth_handoffs WHERE used_at IS NOT NULL OR expires_at <= CURRENT_TIMESTAMP')
+        .run()
+        .then(() => {}, (err) => console.error('Handoff cleanup failed:', err)),
+    );
+
+    return c.redirect(`${base}/shade`, 302);
+  } catch (error) {
+    console.error('Handoff redemption error:', error);
+    return fail();
+  }
+});
+
 // Password Reset - Request
 auth.post('/password-reset/request', zValidator('json', passwordResetRequestSchema), async (c) => {
   const { email } = c.req.valid('json');
