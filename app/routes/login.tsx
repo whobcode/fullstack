@@ -1,135 +1,29 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { apiClient } from '../lib/api';
-import { useAuth } from '../lib/AuthContext';
-import { GoogleLoginButton } from '../components/GoogleLoginButton';
-import { OAuthButtons } from '../components/OAuthButtons';
-import { MagicLinkAuthCard } from '../components/MagicLinkAuthCard';
-import { PhoneAuthCard } from '../components/PhoneAuthCard';
+import { redirect, type LoaderFunctionArgs } from "react-router";
 
-// Friendly text for ?error=... codes returned by the OAuth redirect flow.
-const OAUTH_ERRORS: Record<string, string> = {
-    oauth_denied: 'Sign-in was cancelled.',
-    oauth_state: 'Sign-in session expired. Please try again.',
-    oauth_failed: 'Could not sign you in with that provider. Please try again.',
-    provider_unavailable: 'That sign-in provider is not available right now.',
-};
+// The game no longer has its own sign-in. One identity now spans both sites —
+// cftwit's users.id IS this database's users.id — so there is one place to
+// authenticate, and it is the social site at the apex. Keeping a second login
+// here meant two forms backed by the same accounts, and this one is the older,
+// worse of the two: it cannot offer a sign-in link to the many members who
+// arrived from 8hues or shade with a passkey, Google or a phone and have no
+// password to type.
+//
+// next=game carries the reason they are here: somebody clicked Log in from the
+// game, so once they are signed in cftwit mints a handoff and sends them
+// straight back rather than leaving them on the timeline to find the way in.
+//
+// 302, not 301: this is a routing arrangement, and a permanent redirect would
+// be cached in browsers long after it stopped being true.
+//
+// Deliberately left alone: /forgot-password, /reset-password and
+// /auth/magic-link. Those redeem tokens from emails this worker has already
+// sent, and redirecting them would strand anyone holding a link.
+export function loader({ request }: LoaderFunctionArgs) {
+  const error = new URL(request.url).searchParams.get("error");
+  const query = `?next=game${error ? `&error=${encodeURIComponent(error)}` : ""}`;
+  return redirect(`https://hwmnbn.me/login${query}`, 302);
+}
 
-export default function LoginPage() {
-    const navigate = useNavigate();
-    const { login } = useAuth();
-    const [searchParams] = useSearchParams();
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const code = searchParams.get('error');
-        if (code) setError(OAUTH_ERRORS[code] || 'Sign-in failed. Please try again.');
-    }, [searchParams]);
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError(null);
-        try {
-            const response = await apiClient.post<{ data: any }>('/auth/login', { email, password });
-            login(response.data);
-            navigate('/feed');
-        } catch (err: any) {
-            setError(err.message);
-        }
-    };
-
-    return (
-        <div className="min-h-screen social-dark-bg flex items-center justify-center py-12 px-4">
-            <div className="w-full max-w-md">
-                {/* Logo */}
-                <div className="text-center mb-8">
-                    <Link to="/" className="text-6xl font-bold text-social-green-600">me</Link>
-                    <p className="text-social-forest-500 mt-2">Log in to see updates from friends</p>
-                </div>
-
-                {/* Login Card */}
-                <div className="bg-white rounded-lg shadow-xl p-6 space-y-4">
-                    <form onSubmit={handleSubmit} className="space-y-3">
-                        <input
-                            type="text"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="Email or phone number"
-                            autoComplete="username"
-                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-social-green-500 text-lg bg-white text-social-forest-700 placeholder-gray-400"
-                            required
-                        />
-                        <input
-                            type="password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="Password"
-                            autoComplete="current-password"
-                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-social-green-500 text-lg bg-white text-social-forest-700 placeholder-gray-400"
-                            required
-                        />
-                        {error && <p className="text-red-500 text-sm">{error}</p>}
-                        <button
-                            type="submit"
-                            className="w-full bg-social-green-600 hover:bg-social-green-700 text-white text-xl font-bold py-3 rounded-lg transition-colors"
-                        >
-                            Log In
-                        </button>
-                    </form>
-
-                    <div className="text-center">
-                        <Link to="/forgot-password" className="text-social-green-600 hover:underline text-sm">
-                            Forgotten password?
-                        </Link>
-                    </div>
-
-                    <div className="relative my-4">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-gray-300"></div>
-                        </div>
-                        <div className="relative flex justify-center text-sm">
-                            <span className="px-2 bg-white text-gray-500">or</span>
-                        </div>
-                    </div>
-
-                    <MagicLinkAuthCard
-                        title="Sign in with Email"
-                        description="No password needed - we'll email you a link"
-                    />
-
-                    <PhoneAuthCard
-                        onAuthenticated={({ needs_username_confirmation }) => {
-                            navigate(needs_username_confirmation ? '/profile/me' : '/feed');
-                        }}
-                    />
-
-                    <div className="flex justify-center">
-                        <GoogleLoginButton
-                            onSuccess={({ needsUsername }) => {
-                                if (needsUsername) {
-                                    navigate('/profile/me');
-                                } else {
-                                    navigate('/feed');
-                                }
-                            }}
-                            onError={(err) => setError(err)}
-                        />
-                    </div>
-
-                    <OAuthButtons />
-
-                    <div className="border-t border-gray-300 pt-4 mt-4">
-                        <Link
-                            to="/register"
-                            className="block w-full bg-social-gold-500 hover:bg-social-gold-600 text-white text-lg font-bold py-3 rounded-lg text-center transition-colors"
-                        >
-                            Create New Account
-                        </Link>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+export default function LoginRedirect() {
+  return null;
 }
