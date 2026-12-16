@@ -139,14 +139,15 @@ export default function ShadeIndexPage() {
           )}
         </div>
 
-        {/* Back to Social */}
+        {/* Back to Social: the social site is cftwit at the apex. This host's "/" now
+            redirects into the game, so a relative link would loop back here. */}
         <div className="mt-12">
-          <Link
-            to="/"
+          <a
+            href="https://hwmnbn.me/"
             className="text-shade-red-400 hover:text-shade-red-600 transition-colors text-sm"
           >
             ← Return to Social
-          </Link>
+          </a>
         </div>
       </div>
 
