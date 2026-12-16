@@ -165,6 +165,7 @@ auth.post('/login', zValidator('json', loginSchema), async (c) => {
 import { authMiddleware } from './middleware/auth';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import { hashToken } from '../lib/session';
+import { deleteAccount } from '../core/account-deletion';
 
 // Google ID Token payload (decoded JWT)
 type GoogleTokenPayload = {
@@ -689,6 +690,34 @@ auth.get('/handoff', async (c) => {
   } catch (error) {
     console.error('Handoff redemption error:', error);
     return fail();
+  }
+});
+
+// Account deletion asked for on hwmnbn.me, where the account settings live now.
+//
+// cftwit calls this server to server (a service binding) with a handoff token
+// it has just minted for the person deleting their account, after checking
+// their password. The token is the same proof /handoff accepts and is spent the
+// same way, so this grants nothing new: anyone holding one could already sign
+// in as that person and DELETE /api/users/me.
+auth.post('/handoff/delete-account', async (c) => {
+  const body = await c.req.json<{ token?: unknown }>().catch(() => null);
+  const token = typeof body?.token === 'string' ? body.token : '';
+  if (!token) return c.json({ error: 'Missing token' }, 400);
+
+  try {
+    const claimed = await c.env.DB.prepare(`
+      UPDATE auth_handoffs SET used_at = CURRENT_TIMESTAMP
+      WHERE token_hash = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+      RETURNING user_id
+    `).bind(await hashToken(token)).first<{ user_id: string }>();
+    if (!claimed) return c.json({ error: 'Invalid or expired token' }, 401);
+
+    await deleteAccount(c.env, claimed.user_id);
+    return c.json({ message: 'Account deleted' });
+  } catch (error) {
+    console.error('Handoff account deletion error:', error);
+    return c.json({ error: 'Failed to delete account' }, 500);
   }
 });
 

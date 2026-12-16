@@ -1,5 +1,6 @@
 import type { Bindings } from "../bindings";
 import { buildInitialCharacter, generateUniqueUsername, SPECIAL_USERNAMES } from "../api/auth";
+import { deletedEmailHash, deletedEmailHashes } from "./account-deletion";
 
 // Every 8hues member gets a shade account. 8hues (hue_green_db) never calls
 // into this worker, so the shade side pulls: each cron tick diffs the 8hues
@@ -53,7 +54,16 @@ export async function syncHuesMembers(env: Bindings): Promise<{ created: number;
     const takenEmails = new Set(existing.results.map(u => u.email));
     const takenIds = new Set(existing.results.map(u => u.id));
 
-    const missing = members.results.filter(m => !takenEmails.has(m.email) && !takenIds.has(m.id));
+    // People who deleted their account here stay deleted. Read before anything
+    // is created: if it fails, this tick throws rather than import blind.
+    const deleted = await deletedEmailHashes(env);
+
+    const missing: HuesMember[] = [];
+    for (const m of members.results) {
+        if (takenEmails.has(m.email) || takenIds.has(m.id)) continue;
+        if (deleted.has(await deletedEmailHash(m.email))) continue;
+        missing.push(m);
+    }
     let created = 0;
 
     for (const m of missing.slice(0, MAX_PER_TICK)) {
