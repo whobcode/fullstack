@@ -1,6 +1,27 @@
 import { useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { redirect, type LoaderFunctionArgs } from 'react-router';
 import { apiClient } from '../lib/api';
+
+// Half of this route redirects and half of it cannot.
+//
+// With ?token=..., somebody is holding a link this worker emailed them, and the
+// token is only redeemable here — cftwit has no idea what it is. Redirecting
+// that would strand them, so the form below still renders and still posts to
+// /auth/password-reset/reset.
+//
+// Without a token, there is nothing to redeem: the visitor either typed the URL
+// or followed a stale bookmark, and the place to ask for a reset is now
+// cftwit's /forgot.
+//
+// The carve-out is temporary. Reset tokens expire, and nothing points members
+// at this form any more now that /forgot-password redirects, so once the last
+// emailed link has aged out the whole file becomes an unconditional redirect.
+export function loader({ request }: LoaderFunctionArgs) {
+  const token = new URL(request.url).searchParams.get('token');
+  if (!token) return redirect('https://hwmnbn.me/forgot', 302);
+  return null;
+}
 
 export default function ResetPasswordPage() {
     const [searchParams] = useSearchParams();

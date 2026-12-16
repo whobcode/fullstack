@@ -15,9 +15,9 @@ import { redirect, type LoaderFunctionArgs } from "react-router";
 // 302, not 301: this is a routing arrangement, and a permanent redirect would
 // be cached in browsers long after it stopped being true.
 //
-// Deliberately left alone: /forgot-password, /reset-password and
-// /auth/magic-link. Those redeem tokens from emails this worker has already
-// sent, and redirecting them would strand anyone holding a link.
+// The other auth routes followed: /forgot-password redirects outright, while
+// /reset-password and /auth/magic-link redirect only when they arrive without
+// a ?token, so links already sitting in inboxes still redeem here.
 export function loader({ request }: LoaderFunctionArgs) {
   const error = new URL(request.url).searchParams.get("error");
   const query = `?next=game${error ? `&error=${encodeURIComponent(error)}` : ""}`;
