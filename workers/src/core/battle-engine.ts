@@ -1,3 +1,5 @@
+import { elementMultiplier, type Element } from './elements';
+
 // A simple seedable pseudo-random number generator.
 function seededRandom(seed: string) {
     let h = 1779033703, i = 0, char;
@@ -17,6 +19,9 @@ export type CharacterStats = {
     atk: number;
     def: number;
     class: 'phoenix' | 'dphoenix' | 'dragon' | 'ddragon' | 'kies';
+    // The one element this character conjures; NULL for kies and for anyone
+    // who has not chosen. Optional so older callers still typecheck.
+    element?: Element | null;
 };
 
 export type ClassMods = {
@@ -60,6 +65,11 @@ export function resolveTurn(
     if (damage < 0) {
         damage = 0;
     }
+
+    // Element advantage multiplies the finished number, after mitigation has
+    // taken its cut. Scaling effectiveAtk instead would let an advantage punch
+    // through a defense that should have held, which is a different mechanic.
+    damage = Math.round(damage * elementMultiplier(attacker, defender));
 
     if (damage > 0) {
         const defenderHpAfter = defender.hp - damage;

@@ -148,6 +148,59 @@ function CharacterSlotSelector({
   );
 }
 
+// The eight crystals that answer to a hand. Love and Hate rose with them and
+// answer to nobody, so they are not choices. A kies warrior conjures none of it.
+const ELEMENT_OPTIONS = [
+  { id: 'light', label: 'Light' },
+  { id: 'darkness', label: 'Darkness' },
+  { id: 'air', label: 'Air' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'water', label: 'Water' },
+  { id: 'earth', label: 'Earth' },
+  { id: 'energy', label: 'Energy' },
+  { id: 'ice', label: 'Ice' },
+] as const;
+
+const ELEMENTLESS_CLASS = 'kies';
+
+const SELECT_CLASS =
+  'w-full p-2 rounded-lg bg-shade-black-950 border border-shade-red-800/50 text-shade-red-100 focus:outline-none focus:ring-2 focus:ring-shade-red-500 transition-all';
+
+function ElementPicker({
+  charClass,
+  value,
+  onChange,
+}: {
+  charClass: string;
+  value: string;
+  onChange: (element: string) => void;
+}) {
+  if (charClass === ELEMENTLESS_CLASS) {
+    return (
+      <div>
+        <label className="block text-shade-red-100">Element</label>
+        <p className="text-xs text-shade-red-400 mt-1">
+          A kies warrior conjures nothing. No element answers to you — and none tells against you either:
+          advantage and disadvantage both pass you by.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <label className="block text-shade-red-100">Element</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+        {ELEMENT_OPTIONS.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.label}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-shade-red-400 mt-1">One element to each being, never more. Light and Darkness answer only to each other.</p>
+    </div>
+  );
+}
+
 // New character creation form
 function CreateCharacterForm({
   slotNumber,
@@ -160,6 +213,7 @@ function CreateCharacterForm({
 }) {
   const [gamertag, setGamertag] = useState('');
   const [selectedClass, setSelectedClass] = useState('phoenix');
+  const [element, setElement] = useState('fire');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -171,6 +225,7 @@ function CreateCharacterForm({
       await apiClient.post('/game/characters/create', {
         gamertag,
         class: selectedClass,
+        element: selectedClass === ELEMENTLESS_CLASS ? null : element,
         slotNumber,
       });
       onComplete();
@@ -214,6 +269,7 @@ function CreateCharacterForm({
             <option value="kies">Kies Warrior</option>
           </select>
         </div>
+        <ElementPicker charClass={selectedClass} value={element} onChange={setElement} />
         {error && <p className="text-shade-red-600">{error}</p>}
         <div className="flex gap-2">
           <button
@@ -246,13 +302,18 @@ function FirstAccessWizard({
 }) {
   const [gamertag, setGamertag] = useState('');
   const [selectedClass, setSelectedClass] = useState('phoenix');
+  const [element, setElement] = useState('fire');
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      await apiClient.post('/game/first-access', { gamertag, class: selectedClass });
+      await apiClient.post('/game/first-access', {
+        gamertag,
+        class: selectedClass,
+        element: selectedClass === ELEMENTLESS_CLASS ? null : element,
+      });
       onSetupComplete();
     } catch (err: any) {
       const errorMsg = typeof err === 'string' ? err : (err?.message || 'An error occurred');
@@ -288,6 +349,7 @@ function FirstAccessWizard({
             <option value="kies">Kies Warrior</option>
           </select>
         </div>
+        <ElementPicker charClass={selectedClass} value={element} onChange={setElement} />
         {error && <p className="text-shade-red-600">{error}</p>}
         <button
           type="submit"
