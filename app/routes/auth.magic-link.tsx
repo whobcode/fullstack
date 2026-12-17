@@ -1,7 +1,26 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { redirect, type LoaderFunctionArgs } from 'react-router';
 import { apiClient } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
+
+// Same split as /reset-password. A magic-link token is redeemable only against
+// this worker's magic_link_tokens table, so a visitor arriving with ?token=...
+// is mid-sign-in and the component below finishes the job.
+//
+// Without a token this page had nothing to do but render "Invalid link - no
+// token provided", which is a dead end wearing the old site's paint. Send them
+// to cftwit's sign-in instead, with next=game so that the handoff drops them
+// back into the game they were trying to reach.
+//
+// Shade's magic links live 15 minutes (workers/src/api/auth.ts), so the
+// token branch stops mattering a quarter of an hour after the last one was
+// sent, and nothing sends them now that /login redirects.
+export function loader({ request }: LoaderFunctionArgs) {
+  const token = new URL(request.url).searchParams.get('token');
+  if (!token) return redirect('https://hwmnbn.me/login?next=game', 302);
+  return null;
+}
 
 export default function MagicLinkVerifyPage() {
   const [searchParams] = useSearchParams();
