@@ -148,6 +148,59 @@ function CharacterSlotSelector({
   );
 }
 
+// The eight crystals that answer to a hand. Love and Hate rose with them and
+// answer to nobody, so they are not choices. A kies warrior conjures none of it.
+const ELEMENT_OPTIONS = [
+  { id: 'light', label: 'Light' },
+  { id: 'darkness', label: 'Darkness' },
+  { id: 'air', label: 'Air' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'water', label: 'Water' },
+  { id: 'earth', label: 'Earth' },
+  { id: 'energy', label: 'Energy' },
+  { id: 'ice', label: 'Ice' },
+] as const;
+
+const ELEMENTLESS_CLASS = 'kies';
+
+const SELECT_CLASS =
+  'w-full p-2 rounded-lg bg-shade-black-950 border border-shade-red-800/50 text-shade-red-100 focus:outline-none focus:ring-2 focus:ring-shade-red-500 transition-all';
+
+function ElementPicker({
+  charClass,
+  value,
+  onChange,
+}: {
+  charClass: string;
+  value: string;
+  onChange: (element: string) => void;
+}) {
+  if (charClass === ELEMENTLESS_CLASS) {
+    return (
+      <div>
+        <label className="block text-shade-red-100">Element</label>
+        <p className="text-xs text-shade-red-400 mt-1">
+          A kies warrior conjures nothing. No element answers to you — and none tells against you either:
+          advantage and disadvantage both pass you by.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <label className="block text-shade-red-100">Element</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+        {ELEMENT_OPTIONS.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.label}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-shade-red-400 mt-1">One element to each being, never more. Light and Darkness answer only to each other.</p>
+    </div>
+  );
+}
+
 // New character creation form
 function CreateCharacterForm({
   slotNumber,
@@ -160,6 +213,7 @@ function CreateCharacterForm({
 }) {
   const [gamertag, setGamertag] = useState('');
   const [selectedClass, setSelectedClass] = useState('phoenix');
+  const [element, setElement] = useState('fire');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -171,6 +225,7 @@ function CreateCharacterForm({
       await apiClient.post('/game/characters/create', {
         gamertag,
         class: selectedClass,
+        element: selectedClass === ELEMENTLESS_CLASS ? null : element,
         slotNumber,
       });
       onComplete();
@@ -214,6 +269,7 @@ function CreateCharacterForm({
             <option value="kies">Kies Warrior</option>
           </select>
         </div>
+        <ElementPicker charClass={selectedClass} value={element} onChange={setElement} />
         {error && <p className="text-shade-red-600">{error}</p>}
         <div className="flex gap-2">
           <button
@@ -246,13 +302,18 @@ function FirstAccessWizard({
 }) {
   const [gamertag, setGamertag] = useState('');
   const [selectedClass, setSelectedClass] = useState('phoenix');
+  const [element, setElement] = useState('fire');
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      await apiClient.post('/game/first-access', { gamertag, class: selectedClass });
+      await apiClient.post('/game/first-access', {
+        gamertag,
+        class: selectedClass,
+        element: selectedClass === ELEMENTLESS_CLASS ? null : element,
+      });
       onSetupComplete();
     } catch (err: any) {
       const errorMsg = typeof err === 'string' ? err : (err?.message || 'An error occurred');
@@ -288,6 +349,7 @@ function FirstAccessWizard({
             <option value="kies">Kies Warrior</option>
           </select>
         </div>
+        <ElementPicker charClass={selectedClass} value={element} onChange={setElement} />
         {error && <p className="text-shade-red-600">{error}</p>}
         <button
           type="submit"
@@ -378,17 +440,85 @@ function AllocatePointsForm({
   );
 }
 
-// Story mode placeholder
-function StoryModePlaceholder() {
+type StoryChapter = {
+  chapter_number: number;
+  title: string;
+  description: string | null;
+  unlock_level: number;
+};
+
+// Part One of Shadow & Light. The chapters are listed and gated by level; the
+// chapters themselves are not playable yet, so nothing here claims they are.
+function StoryMode({ level }: { level: number }) {
+  const [chapters, setChapters] = useState<StoryChapter[] | null>(null);
+  const [available, setAvailable] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .get<{ data: { available: boolean; chapters: StoryChapter[]; message?: string } }>('/game/story')
+      .then((res) => {
+        if (cancelled) return;
+        setChapters(res.data.chapters ?? []);
+        setAvailable(res.data.available);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(typeof err === 'string' ? err : err?.message || 'Could not load the story.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (error) return <p className="text-shade-red-600 p-6">{error}</p>;
+  if (!chapters) return <p className="text-shade-red-400 p-6">Opening the book…</p>;
+
+  if (!available || chapters.length === 0) {
+    return (
+      <div className="p-8 rounded-xl bg-gradient-to-br from-fuchsia-950/30 via-shade-black-900 to-black border border-fuchsia-800/40 text-center">
+        <div className="text-4xl mb-4">📖</div>
+        <h2 className="text-2xl font-bold neon-text mb-2">Story Mode</h2>
+        <p className="text-shade-red-300">Coming Soon!</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="p-8 rounded-xl bg-gradient-to-br from-fuchsia-950/30 via-shade-black-900 to-black border border-fuchsia-800/40 text-center">
-      <div className="text-4xl mb-4">📖</div>
-      <h2 className="text-2xl font-bold neon-text mb-2">Story Mode</h2>
-      <p className="text-shade-red-300 mb-4">Coming Soon!</p>
-      <p className="text-shade-red-400 text-sm">
-        An epic adventure awaits. The story is being written...
+    <div className="rounded-xl bg-gradient-to-br from-fuchsia-950/20 via-shade-black-900 to-black border border-fuchsia-800/40 p-6">
+      <h2 className="text-2xl font-bold neon-text mb-1">Shadow &amp; Light</h2>
+      <p className="text-shade-red-400 text-sm mb-6">Part One. You are Mercy.</p>
+      <ol className="space-y-3">
+        {chapters.map((ch) => {
+          const locked = level < ch.unlock_level;
+          return (
+            <li
+              key={ch.chapter_number}
+              className={`p-4 rounded-lg border transition-all ${
+                locked
+                  ? 'bg-shade-black-950/60 border-shade-black-700 opacity-60'
+                  : 'bg-shade-black-900/80 border-fuchsia-800/50'
+              }`}
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="font-bold text-shade-red-100">
+                  <span className="text-xs text-fuchsia-400 mr-2 font-normal tracking-widest uppercase">
+                    {ch.chapter_number === 0 ? 'Prologue' : `Chapter ${ch.chapter_number}`}
+                  </span>
+                  {ch.chapter_number === 0 ? '' : ch.title}
+                </h3>
+                <span className="text-xs text-shade-red-400 whitespace-nowrap">
+                  {locked ? `Level ${ch.unlock_level}` : 'Open'}
+                </span>
+              </div>
+              {ch.description && <p className="text-sm text-shade-red-300/80 mt-2 leading-relaxed">{ch.description}</p>}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-shade-black-500 text-xs mt-6">
+        The chapters are written. Playing through them is coming next.
       </p>
-      <div className="mt-4 text-shade-black-500 text-xs">Check back later for updates</div>
     </div>
   );
 }
@@ -664,7 +794,7 @@ export default function GameDashboardPage() {
             Story Mode
           </button>
         </div>
-        <StoryModePlaceholder />
+        <StoryMode level={character?.level ?? 0} />
       </div>
     );
   }

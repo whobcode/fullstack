@@ -11,10 +11,16 @@
  * - Currency stealing from unbanked funds
  */
 
+import { elementMultiplier, type Element } from './elements';
+
 export type CharacterBattleStats = {
   id: string;
   level: number;
   char_class: string; // phoenix | dphoenix | dragon | ddragon | kies
+
+  // The one element this character conjures. NULL for a kies warrior, who
+  // conjures nothing, and NULL for anyone who has not chosen yet.
+  element: Element | null;
 
   // Core character stats (from the character sheet: atk / def / spd).
   attack: number;
@@ -264,8 +270,19 @@ export function resolveBattle(
   const attackerDef = applyVariance(calculateDefensePower(attacker), finalConfig.variance_percentage, random);
 
   // Potential damage each would deal to the other (mitigation, never 0 if you hit).
-  const attackerHit = computeHit(attackerAtk.value, defenderDef.value);
-  const counterHit = allowCounter ? computeHit(defenderAtk.value, attackerDef.value) : 0;
+  //
+  // The element multiplier lands on the finished hit, not on attack power: this
+  // engine mitigates with atk² / (atk + def + 1), so scaling the input would turn
+  // a 2× advantage into 2.4×–3.8× depending on the target's defense.
+  //
+  // It is computed twice, with attacker and defender swapped. The counterattack is
+  // the defender swinging back, so it runs off THEIR element against the
+  // attacker's — threading one multiplier through both would hand the attacker's
+  // advantage to the blow being aimed at them.
+  const attackerAdvantage = elementMultiplier(attacker, defender);
+  const defenderAdvantage = elementMultiplier(defender, attacker);
+  const attackerHit = Math.round(computeHit(attackerAtk.value, defenderDef.value) * attackerAdvantage);
+  const counterHit = allowCounter ? Math.round(computeHit(defenderAtk.value, attackerDef.value) * defenderAdvantage) : 0;
 
   const baseResult = {
     variance_applied: attackerAtk.variance,

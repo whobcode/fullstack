@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from './middleware/auth';
 import { firstAccessSchema, customizeCharacterSchema } from '../shared/schemas/game';
 import { MAX_LEVEL, getTotalStatPointsForLevel, getAllLevelAchievementsUpTo, getXpForLevel } from '../core/leveling';
 import { BASE_STATS, CHARACTER_CLASSES } from '../core/classes';
+import { ELEMENTS, ELEMENTLESS_CLASS, canHoldElement, elementForClass } from '../core/elements';
 import { regenUserCharacters } from '../core/regen';
 
 type App = {
@@ -169,15 +170,21 @@ game.post('/slots/purchase', zValidator('json', purchaseSlotSchema), async (c) =
 });
 
 // Create a new character in an available slot
-const createCharacterSchema = z.object({
-  gamertag: z.string().min(3).max(20).regex(/^[a-zA-Z0-9_-]+$/),
-  class: z.enum(['phoenix', 'dphoenix', 'dragon', 'ddragon', 'kies']),
-  slotNumber: z.number().min(1).max(7).optional(), // If not provided, uses next available
-});
+const createCharacterSchema = z
+  .object({
+    gamertag: z.string().min(3).max(20).regex(/^[a-zA-Z0-9_-]+$/),
+    class: z.enum(['phoenix', 'dphoenix', 'dragon', 'ddragon', 'kies']),
+    element: z.enum(ELEMENTS).nullish(),
+    slotNumber: z.number().min(1).max(7).optional(), // If not provided, uses next available
+  })
+  .refine((d) => (d.class === ELEMENTLESS_CLASS ? !d.element : !!d.element), {
+    message: 'Choose one element. Only kies warriors conjure nothing.',
+    path: ['element'],
+  });
 
 game.post('/characters/create', zValidator('json', createCharacterSchema), async (c) => {
   const user = c.get('user');
-  const { gamertag, class: chosenClass, slotNumber: requestedSlot } = c.req.valid('json');
+  const { gamertag, class: chosenClass, element: chosenElement, slotNumber: requestedSlot } = c.req.valid('json');
   const db = c.env.DB;
 
   try {
@@ -224,10 +231,12 @@ game.post('/characters/create', zValidator('json', createCharacterSchema), async
     // Create character
     const characterId = crypto.randomUUID();
     await db.prepare(`
-      INSERT INTO characters (id, user_id, slot_number, gamertag, class, level, xp, hp, atk, def, mp, spd, unspent_stat_points, first_game_access_completed)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)
+      INSERT INTO characters (id, user_id, slot_number, gamertag, class, element, level, xp, hp, atk, def, mp, spd, unspent_stat_points, first_game_access_completed)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)
     `).bind(
       characterId, user.id, slotNumber, gamertag, chosenClass,
+      // Coerced, not trusted: a kies warrior's element is NULL whatever was sent.
+      elementForClass(chosenClass, chosenElement),
       level, xp, stats.hp, stats.atk, stats.def, stats.mp, stats.spd,
       unspentStatPoints
     ).run();
@@ -263,7 +272,7 @@ game.post('/characters/create', zValidator('json', createCharacterSchema), async
 // First time game access setup (legacy - updates existing character from auth flow)
 game.post('/first-access', zValidator('json', firstAccessSchema), async (c) => {
   const user = c.get('user');
-  const { gamertag, class: chosenClass } = c.req.valid('json');
+  const { gamertag, class: chosenClass, element: chosenElement } = c.req.valid('json');
   const db = c.env.DB;
 
   try {
@@ -298,10 +307,10 @@ game.post('/first-access', zValidator('json', firstAccessSchema), async (c) => {
     // 5. Update the character record
     await db.prepare(`
         UPDATE characters
-        SET gamertag = ?, class = ?, level = ?, xp = ?, hp = ?, atk = ?, def = ?, mp = ?, spd = ?, unspent_stat_points = ?, first_game_access_completed = TRUE
+        SET gamertag = ?, class = ?, element = ?, level = ?, xp = ?, hp = ?, atk = ?, def = ?, mp = ?, spd = ?, unspent_stat_points = ?, first_game_access_completed = TRUE
         WHERE id = ?
     `)
-    .bind(gamertag, chosenClass, level, xp, stats.hp, stats.atk, stats.def, stats.mp, stats.spd, unspentStatPoints, character.id)
+    .bind(gamertag, chosenClass, elementForClass(chosenClass, chosenElement), level, xp, stats.hp, stats.atk, stats.def, stats.mp, stats.spd, unspentStatPoints, character.id)
     .run();
 
     // 6. Grant level achievements if auto max level
@@ -334,13 +343,13 @@ game.post('/first-access', zValidator('json', firstAccessSchema), async (c) => {
 // Lets players personalize the auto-created character without first-access being a hard gate.
 game.post('/character/customize', zValidator('json', customizeCharacterSchema), async (c) => {
   const user = c.get('user');
-  const { gamertag, class: chosenClass } = c.req.valid('json');
+  const { gamertag, class: chosenClass, element: chosenElement } = c.req.valid('json');
   const db = c.env.DB;
   try {
     const ch = await db
-      .prepare('SELECT id, level, xp, class FROM characters WHERE user_id = ? ORDER BY slot_number LIMIT 1')
+      .prepare('SELECT id, level, xp, class, element FROM characters WHERE user_id = ? ORDER BY slot_number LIMIT 1')
       .bind(user.id)
-      .first<{ id: string; level: number; xp: number; class: string }>();
+      .first<{ id: string; level: number; xp: number; class: string; element: string | null }>();
     if (!ch) return c.json({ error: 'Character not found.' }, 404);
     if (ch.level !== 1 || ch.xp > 0) {
       return c.json({ error: 'Character has already progressed and can no longer be re-rolled. Create a new character in another slot instead.' }, 409);
@@ -354,16 +363,23 @@ game.post('/character/customize', zValidator('json', customizeCharacterSchema), 
     const newClass = chosenClass ?? (ch.class as keyof typeof BASE_STATS);
     const stats = BASE_STATS[newClass];
 
+    // Becoming kies gives up the element entirely; leaving kies, or changing it
+    // outright, needs a pick. Anything else keeps what they already conjure.
+    const newElement = elementForClass(newClass, chosenElement ?? ch.element);
+    if (canHoldElement(newClass) && !newElement) {
+      return c.json({ error: 'Choose one element. Only kies warriors conjure nothing.' }, 400);
+    }
+
     await db
       .prepare(`UPDATE characters SET
                   gamertag = COALESCE(?, gamertag),
-                  class = ?, hp = ?, atk = ?, def = ?, mp = ?, spd = ?,
+                  class = ?, element = ?, hp = ?, atk = ?, def = ?, mp = ?, spd = ?,
                   updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?`)
-      .bind(gamertag ?? null, newClass, stats.hp, stats.atk, stats.def, stats.mp, stats.spd, ch.id)
+      .bind(gamertag ?? null, newClass, newElement, stats.hp, stats.atk, stats.def, stats.mp, stats.spd, ch.id)
       .run();
 
-    return c.json({ message: 'Character updated.', data: { class: newClass } });
+    return c.json({ message: 'Character updated.', data: { class: newClass, element: newElement } });
   } catch (e) {
     console.error('Customize error:', e);
     return c.json({ error: 'Failed to customize character.' }, 500);
@@ -932,7 +948,7 @@ game.post('/character/respec', zValidator('json', respecSchema), async (c) => {
 // XP point earned on autopilot is kept and the full point budget is refunded.
 game.post('/character/rebuild', zValidator('json', rebuildCharacterSchema), async (c) => {
     const user = c.get('user');
-    const { characterId, class: newClass } = c.req.valid('json');
+    const { characterId, class: newClass, element: newElement } = c.req.valid('json');
     const db = c.env.DB;
 
     const ch = await db
@@ -947,13 +963,18 @@ game.post('/character/rebuild', zValidator('json', rebuildCharacterSchema), asyn
         return c.json({ error: 'This character has already been rebuilt.' }, 409);
     }
 
-    const { budget, stmt } = respecStatement(db, { id: ch.id, class: newClass, level: ch.level });
+    const { budget, stmt } = respecStatement(db, { id: ch.id, class: newClass, level: ch.level, element: newElement ?? null });
     await db.batch([
         stmt,
         db.prepare('UPDATE characters SET free_rebuild = 0, autopilot = 0 WHERE id = ?').bind(ch.id),
     ]);
 
-    return c.json({ message: 'Character rebuilt — level and XP kept, all stat points refunded.', class: newClass, unspent_stat_points: budget });
+    return c.json({
+        message: 'Character rebuilt — level and XP kept, all stat points refunded.',
+        class: newClass,
+        element: elementForClass(newClass, newElement),
+        unspent_stat_points: budget,
+    });
 });
 
 
@@ -969,7 +990,7 @@ game.post('/battles', zValidator('json', createBattleSchema), async (c) => {
     const { defenderId, mode } = c.req.valid('json');
     const db = c.env.DB;
 
-    const charQuery = 'SELECT id, hp, atk, def, class, xp, level FROM characters WHERE';
+    const charQuery = 'SELECT id, hp, atk, def, class, element, xp, level FROM characters WHERE';
     // The character the player is acting as, not whichever row comes back
     // first: picking arbitrarily credited the win and the kill to the wrong
     // character on a multi-slot account.
@@ -1142,13 +1163,18 @@ game.post('/battles/:id/turn', zValidator('json', submitTurnSchema), async (c) =
 game.get('/story', async (c) => {
     const db = c.env.DB;
 
-    const chapters = await db.prepare('SELECT * FROM story_chapters ORDER BY chapter_number').all();
+    // Only chapters that are actually written. Availability is read off the data
+    // rather than hardcoded, so writing the next book is a migration, not a deploy.
+    const chapters = await db
+      .prepare('SELECT chapter_number, title, description, unlock_level FROM story_chapters WHERE is_available = TRUE ORDER BY chapter_number')
+      .all<{ chapter_number: number; title: string; description: string | null; unlock_level: number }>();
 
+    const rows = chapters.results ?? [];
     return c.json({
       data: {
-        available: false,
-        message: 'Story mode is coming soon! Check back later for an epic adventure.',
-        chapters: chapters.results || [],
+        available: rows.length > 0,
+        ...(rows.length ? {} : { message: 'Story mode is coming soon! Check back later for an epic adventure.' }),
+        chapters: rows,
       }
     });
 });
@@ -1239,6 +1265,10 @@ game.get('/constants', async (c) => {
         totalSlots: TOTAL_SLOTS,
         slotPrices: SLOT_PRICES,
         classes: Object.keys(BASE_STATS),
+        // Published so the pickers aren't hardcoded in two places, and so the
+        // client knows which class is barred from choosing at all.
+        elements: ELEMENTS,
+        elementlessClass: ELEMENTLESS_CLASS,
       }
     });
 });

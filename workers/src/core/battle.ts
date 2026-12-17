@@ -1,4 +1,5 @@
 import { calculateUsableClanMembers, type CharacterBattleStats } from './storm8-battle-engine';
+import { elementForClass } from './elements';
 import { BASE_STATS } from './classes';
 import { statGainFromPoints } from './abilities';
 import { maxLevelMultiplier } from './max-level-bonus';
@@ -9,7 +10,7 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
   const char = await db
     .prepare(`
       SELECT
-        c.id, c.level, c.class,
+        c.id, c.level, c.class, c.element,
         c.atk, c.def, c.spd,
         c.attack_skill_points, c.defense_skill_points, c.health_skill_points,
         c.current_health, c.max_health, c.current_stamina,
@@ -44,6 +45,7 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
       id: string;
       level: number;
       class: string;
+      element: string | null;
       atk: number;
       def: number;
       spd: number;
@@ -100,6 +102,9 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
     id: char.id,
     level: char.level,
     char_class: char.class,
+    // A kies warrior's row is NULL anyway; coercing here means a stray value on
+    // a kies character still cannot reach the chart.
+    element: elementForClass(char.class, char.element),
     attack: Math.round(((char.atk || 0) + abilityAttack) * mlMult),
     defense: Math.round(((char.def || 0) + abilityDefense) * mlMult),
     speed: (char.spd || 0) + (char.equipment_speed || 0),
