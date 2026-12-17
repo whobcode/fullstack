@@ -1163,13 +1163,18 @@ game.post('/battles/:id/turn', zValidator('json', submitTurnSchema), async (c) =
 game.get('/story', async (c) => {
     const db = c.env.DB;
 
-    const chapters = await db.prepare('SELECT * FROM story_chapters ORDER BY chapter_number').all();
+    // Only chapters that are actually written. Availability is read off the data
+    // rather than hardcoded, so writing the next book is a migration, not a deploy.
+    const chapters = await db
+      .prepare('SELECT chapter_number, title, description, unlock_level FROM story_chapters WHERE is_available = TRUE ORDER BY chapter_number')
+      .all<{ chapter_number: number; title: string; description: string | null; unlock_level: number }>();
 
+    const rows = chapters.results ?? [];
     return c.json({
       data: {
-        available: false,
-        message: 'Story mode is coming soon! Check back later for an epic adventure.',
-        chapters: chapters.results || [],
+        available: rows.length > 0,
+        ...(rows.length ? {} : { message: 'Story mode is coming soon! Check back later for an epic adventure.' }),
+        chapters: rows,
       }
     });
 });
