@@ -9,7 +9,7 @@ and where its own battle feed and comment wall live. `/shade/store` sells
 abilities and potions. `/shade/battle` is targets only: bounties on top marked
 with a skull and the amount, then everyone attackable. `/shade/players` is the
 directory — everyone in the game, searchable, linking to profiles rather than
-offering attacks. Skill allocation and the ability shop used to sit in the
+offering attacks. `/shade/story` is Story Mode. Skill allocation and the ability shop used to sit in the
 battle tab and no longer do.
 Every account is linked to characters that fight other players (and bots) in an
 asynchronous, instantly-resolved battle system. This document describes the
@@ -113,6 +113,42 @@ to know about it.
 - **Passive regen** (`workers/src/core/regen.ts`): HP **2%/min**, stamina **1/3 min**, energy **1/5 min**. Applied on read and by the cron.
 - **Hospital** (dashboard): instant full heal for currency (10 per HP) via `POST /api/storm8/hospital/heal`.
 - Attacks cost **1 stamina**.
+
+## Story Mode
+
+*Shadow & Light*, Part One, played as Mercy (`/shade/story`). Rules live in
+`workers/src/core/story.ts`, the API in `workers/src/api/story.ts`, and all of the
+content (chapters, missions, bosses, abilities) in migration 0039.
+
+- **Missions.** Every scene of the book is one mission, 57 in all. A run spends
+  **energy**, which nothing else does, and pays XP and currency. Five runs master a
+  mission. Scenes open in order, each once the one before it has been played.
+- **Chapters** open when the one before is finished *and* the character is at its
+  `unlock_level`. Progress is per character.
+- **The XP is a budget.** A chapter pays exactly the XP between its unlock level and
+  the next chapter's (the last pays up to `PART_ONE_END_LEVEL`, 64), split by energy
+  spent. A level-1 character who only plays the story reaches each gate as they
+  finish the chapter before it and ends at level **64** with **12,755 XP**. XP is
+  only paid on the way to mastery; after that a mission still pays currency. Moving
+  a gate moves the XP with it.
+- **Fights.** Eight missions are fights through `resolveBattle()`, mastered by one
+  win. The boss is synthetic: it is built from the points a story-only character has
+  by that chapter, times the `hp`/`atk`/`def` weights in `missions.boss_json`. They
+  are tuned so that every class and element wins about 85% of the time or better on
+  story progress alone *if its points are spent*, health and defense above all.
+  Tests hold them to that. The last two chapters have no fights, on purpose.
+- **A fight never writes health back.** A character at 0 can't be attacked, so a
+  story loss that cost health would be a way to hide from PvP. A loss costs its
+  energy and pays nothing. Trophies are untouched either way.
+- **Story abilities** (`kind = 'story'`) are taught by finishing a chapter. The
+  battle maths counts them like equipment (`COMBAT_ABILITY_KINDS`), but they are
+  never for sale, can't be sold back, and take none of the 12 slots.
+- **Two requests at once** can't spend the same energy or be paid twice. The first
+  write of the batch checks everything the rewards were worked out from, and asks
+  for negative energy if any of it is stale; `characters_no_negative_energy` aborts
+  the batch and the run is tried again from fresh numbers.
+
+`npm test` plays the whole story against the real migrations on an in-memory SQLite.
 
 ## Profiles, social, and discovery
 
@@ -256,6 +292,8 @@ All under `/api`. Game/battle routes require auth.
 | POST | `/game/character/respec` | Refund all points, reset to base |
 | POST | `/game/active-character`, `/game/defense-character` | Set playing-as / defender |
 | GET | `/game/profile/:name`, `/game/profile/:name/comments` | Public profile + comments |
+| GET | `/game/story`, `/game/story/:chapter` | Chapters with progress; one chapter's missions |
+| POST | `/game/story/missions/:id` | Run a mission, or fight its boss |
 | GET | `/game/leaderboard` | Rankings |
 | GET | `/game/directory` | Browse/search every player (`q`, `sort`, `limit`, `offset`) |
 | GET | `/game/characters` | Attackable targets only — filtered and backfilled, for the battle tab |
