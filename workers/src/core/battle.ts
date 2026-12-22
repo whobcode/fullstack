@@ -1,7 +1,7 @@
 import { calculateUsableClanMembers, type CharacterBattleStats } from './storm8-battle-engine';
 import { elementForClass } from './elements';
 import { BASE_STATS } from './classes';
-import { statGainFromPoints } from './abilities';
+import { COMBAT_ABILITY_KINDS, statGainFromPoints } from './abilities';
 import { maxLevelMultiplier } from './max-level-bonus';
 
 // Build a character's full battle stats (core + skill points + equipment + clan).
@@ -20,7 +20,7 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
         COALESCE((
           SELECT SUM(ca.quantity * a.spd_value)
           FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-          WHERE ca.character_id = c.id AND a.kind = 'equipment'
+          WHERE ca.character_id = c.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
         ), 0) AS equipment_speed,
         -- Attack and defence from abilities count as stat POINTS, not as
         -- equipment, so they are summed straight (quantity x value) rather than
@@ -28,12 +28,12 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
         COALESCE((
           SELECT SUM(ca.quantity * a.attack_value)
           FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-          WHERE ca.character_id = c.id AND a.kind = 'equipment'
+          WHERE ca.character_id = c.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
         ), 0) AS ability_attack_points,
         COALESCE((
           SELECT SUM(ca.quantity * a.defense_value)
           FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-          WHERE ca.character_id = c.id AND a.kind = 'equipment'
+          WHERE ca.character_id = c.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
         ), 0) AS ability_defense_points,
         -- Level-300 characters on this account, each worth +100% ATK/HP/DEF.
         (SELECT COUNT(*) FROM characters mlc WHERE mlc.user_id = c.user_id AND mlc.level >= 300) AS max_level_chars
@@ -73,11 +73,11 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
 
   // Best attack/defense ability per category (SQLite has no DISTINCT ON — GROUP BY).
   const attackAbilities = await db
-    .prepare(`SELECT MAX(a.attack_value) AS attack_value FROM character_abilities ca JOIN abilities a ON ca.ability_id = a.id WHERE ca.character_id = ? AND a.kind = 'equipment' GROUP BY a.category`)
+    .prepare(`SELECT MAX(a.attack_value) AS attack_value FROM character_abilities ca JOIN abilities a ON ca.ability_id = a.id WHERE ca.character_id = ? AND a.kind IN ${COMBAT_ABILITY_KINDS} GROUP BY a.category`)
     .bind(characterId)
     .all();
   const defenseAbilities = await db
-    .prepare(`SELECT MAX(a.defense_value) AS defense_value FROM character_abilities ca JOIN abilities a ON ca.ability_id = a.id WHERE ca.character_id = ? AND a.kind = 'equipment' GROUP BY a.category`)
+    .prepare(`SELECT MAX(a.defense_value) AS defense_value FROM character_abilities ca JOIN abilities a ON ca.ability_id = a.id WHERE ca.character_id = ? AND a.kind IN ${COMBAT_ABILITY_KINDS} GROUP BY a.category`)
     .bind(characterId)
     .all();
 

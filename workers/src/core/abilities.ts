@@ -2,9 +2,10 @@ import { BASE_HP_SQL, MAX_LEVEL_MULTIPLIER_SQL } from './max-level-bonus';
 /**
  * Ability purchasing rules and the non-combat effects utility abilities grant.
  *
- * Abilities come in two kinds:
- *   - `equipment` feeds the battle maths (best attack/defense per category,
- *     multiplied by usable clan members).
+ * Abilities come in three kinds:
+ *   - `equipment` feeds the battle maths: attack and defense count as stat points.
+ *   - `story` feeds them the same way, but is taught by mastering a story chapter
+ *     (core/story.ts). It is never bought or sold, and takes no ability slot.
  *   - `utility` never touches battle. It is bought for its own effect, like
  *     the Stamina Stone's +5 max stamina and +5% regeneration per copy.
  *
@@ -13,6 +14,13 @@ import { BASE_HP_SQL, MAX_LEVEL_MULTIPLIER_SQL } from './max-level-bonus';
  * `level_requirement + level_step * copies_owned`. For the Stamina Stone that
  * is 25, 30, 35 … 70 for the tenth and last one.
  */
+
+/**
+ * The kinds whose attack, defense, health and speed count in a fight, as a SQL list.
+ * Every query that adds up what a character's abilities are worth uses this. The
+ * 12-slot cap deliberately does not: its trigger counts `equipment` alone.
+ */
+export const COMBAT_ABILITY_KINDS = "('equipment', 'story')";
 
 export interface AbilityRow {
   id: string;
@@ -155,12 +163,12 @@ export function maxHealthExpr(baseHpParam: string = BASE_HP_SQL): string {
       (${baseHpParam} + health_skill_points * 100 + COALESCE((
         SELECT SUM(ca.quantity * a.hp_value)
         FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-        WHERE ca.character_id = characters.id AND a.kind = 'equipment'
+        WHERE ca.character_id = characters.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
       ), 0))
       * (1 + COALESCE((
         SELECT SUM(ca.quantity * a.hp_pct)
         FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-        WHERE ca.character_id = characters.id AND a.kind = 'equipment'
+        WHERE ca.character_id = characters.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
       ), 0) / 100.0)
       -- Every level-300 character the owner has adds +100% to the pool.
       * ${MAX_LEVEL_MULTIPLIER_SQL}
@@ -177,7 +185,7 @@ export const EQUIPMENT_SPEED_SUBQUERY = `
   COALESCE((
     SELECT SUM(ca.quantity * a.spd_value)
     FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-    WHERE ca.character_id = characters.id AND a.kind = 'equipment'
+    WHERE ca.character_id = characters.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
   ), 0)
 `;
 
@@ -208,7 +216,7 @@ export const ABILITY_ATTACK_POINTS_SUBQUERY = `
   COALESCE((
     SELECT SUM(ca.quantity * a.attack_value)
     FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-    WHERE ca.character_id = characters.id AND a.kind = 'equipment'
+    WHERE ca.character_id = characters.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
   ), 0)
 `;
 
@@ -216,6 +224,6 @@ export const ABILITY_DEFENSE_POINTS_SUBQUERY = `
   COALESCE((
     SELECT SUM(ca.quantity * a.defense_value)
     FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
-    WHERE ca.character_id = characters.id AND a.kind = 'equipment'
+    WHERE ca.character_id = characters.id AND a.kind IN ${COMBAT_ABILITY_KINDS}
   ), 0)
 `;

@@ -34,10 +34,11 @@ import {
   calculateDefensePower,
 } from '../core/storm8-battle-engine';
 import { checkForLevelUp } from '../core/leveling';
+import { actingCharId } from '../core/acting-character';
 import { applyResourceRegeneration } from '../core/regen';
 import { getCharacterBattleStats, bumpTrophies } from '../core/battle';
 import { deposit, withdraw, getSnapshot, recentLedger, BankError, DEPOSIT_FEE_RATE } from '../core/bank';
-import { canPurchase, requiredLevelFor, STAMINA_BONUS_SUBQUERY, maxHealthExpr, statGainFromPoints, type AbilityRow } from '../core/abilities';
+import { canPurchase, requiredLevelFor, COMBAT_ABILITY_KINDS, STAMINA_BONUS_SUBQUERY, maxHealthExpr, statGainFromPoints, type AbilityRow } from '../core/abilities';
 import { maxLevelMultiplier } from '../core/max-level-bonus';
 import { performHitlistAttack } from '../core/hitlist-claim';
 import { BASE_STATS } from '../core/classes';
@@ -62,37 +63,6 @@ const storm8 = new Hono<App>();
 // All routes require authentication
 storm8.use('*', authMiddleware);
 storm8.use('*', endAutopilot);
-
-// Resolve which of the user's characters is acting. An explicit ?character_id=
-// wins; otherwise we use the user's chosen active character; otherwise slot 1.
-// Returns null if a character_id was provided that the user doesn't own.
-async function actingCharId(db: D1Database, c: any, userId: string): Promise<string | null> {
-  const requested = c.req.query('character_id');
-  if (requested) {
-    const owned = await db
-      .prepare('SELECT id FROM characters WHERE id = ? AND user_id = ?')
-      .bind(requested, userId)
-      .first<{ id: string }>();
-    return owned ? owned.id : null;
-  }
-  // Default to the user's active ("playing as") character if it's still theirs.
-  const u = await db
-    .prepare('SELECT active_character_id FROM users WHERE id = ?')
-    .bind(userId)
-    .first<{ active_character_id: string | null }>();
-  if (u?.active_character_id) {
-    const ok = await db
-      .prepare('SELECT id FROM characters WHERE id = ? AND user_id = ?')
-      .bind(u.active_character_id, userId)
-      .first<{ id: string }>();
-    if (ok) return ok.id;
-  }
-  const first = await db
-    .prepare('SELECT id FROM characters WHERE user_id = ? ORDER BY slot_number LIMIT 1')
-    .bind(userId)
-    .first<{ id: string }>();
-  return first ? first.id : null;
-}
 
 // ============================================================================
 // SKILL ALLOCATION
@@ -284,7 +254,7 @@ storm8.get('/abilities', async (c) => {
       FROM abilities a
       LEFT JOIN character_abilities ca
              ON ca.ability_id = a.id AND ca.character_id = ?
-      WHERE a.level_requirement <= ?
+      WHERE a.level_requirement <= ? AND a.kind != 'story'
       ORDER BY a.cost ASC
     `)
     .bind(char.id, char.level)
@@ -331,6 +301,11 @@ storm8.post('/abilities/purchase', zValidator('json', purchaseAbilitySchema), as
 
   if (!ability) {
     return c.json({ error: 'Ability not found' }, 404);
+  }
+
+  // Story abilities cost 0, so without this anyone could post the id and have it.
+  if (ability.kind === 'story') {
+    return c.json({ error: `${ability.name} can only be learned in Story Mode.` }, 400);
   }
 
   const ownedRow = await db
@@ -434,7 +409,7 @@ async function statsBreakdownFor(db: D1Database, ch: any) {
         COALESCE(SUM(ca.quantity * a.defense_value), 0) AS def_points
       FROM character_abilities ca
       JOIN abilities a ON a.id = ca.ability_id
-      WHERE ca.character_id = ? AND a.kind = 'equipment'
+      WHERE ca.character_id = ? AND a.kind IN ${COMBAT_ABILITY_KINDS}
     `)
     .bind(ch.id)
     .first<{ hp_flat: number; hp_pct: number; spd: number; atk_points: number; def_points: number }>();
@@ -545,17 +520,21 @@ storm8.post('/abilities/sell', zValidator('json', sellAbilitySchema), async (c) 
 
   const row = await db
     .prepare(`
-      SELECT a.id, a.name, a.cost, a.sellback_pct, a.stamina_bonus, a.hp_value, a.hp_pct,
+      SELECT a.id, a.name, a.kind, a.cost, a.sellback_pct, a.stamina_bonus, a.hp_value, a.hp_pct,
              ca.quantity
       FROM abilities a
       JOIN character_abilities ca ON ca.ability_id = a.id AND ca.character_id = ?
       WHERE a.id = ?
     `)
     .bind(char.id, ability_id)
-    .first<{ id: string; name: string; cost: number; sellback_pct: number; stamina_bonus: number; hp_value: number; hp_pct: number; quantity: number }>();
+    .first<{ id: string; name: string; kind: string; cost: number; sellback_pct: number; stamina_bonus: number; hp_value: number; hp_pct: number; quantity: number }>();
 
   if (!row || row.quantity <= 0) {
     return c.json({ error: 'You do not own that ability.' }, 400);
+  }
+  // Mastering the chapter again would not teach it twice, so selling one is final.
+  if (row.kind === 'story') {
+    return c.json({ error: `${row.name} was learned, not bought. It can't be sold.` }, 400);
   }
 
   const refund = Math.floor((row.cost * row.sellback_pct) / 100);
