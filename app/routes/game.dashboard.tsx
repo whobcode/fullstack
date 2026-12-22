@@ -440,89 +440,6 @@ function AllocatePointsForm({
   );
 }
 
-type StoryChapter = {
-  chapter_number: number;
-  title: string;
-  description: string | null;
-  unlock_level: number;
-};
-
-// Part One of Shadow & Light. The chapters are listed and gated by level; the
-// chapters themselves are not playable yet, so nothing here claims they are.
-function StoryMode({ level }: { level: number }) {
-  const [chapters, setChapters] = useState<StoryChapter[] | null>(null);
-  const [available, setAvailable] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiClient
-      .get<{ data: { available: boolean; chapters: StoryChapter[]; message?: string } }>('/game/story')
-      .then((res) => {
-        if (cancelled) return;
-        setChapters(res.data.chapters ?? []);
-        setAvailable(res.data.available);
-      })
-      .catch((err: any) => {
-        if (!cancelled) setError(typeof err === 'string' ? err : err?.message || 'Could not load the story.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (error) return <p className="text-shade-red-600 p-6">{error}</p>;
-  if (!chapters) return <p className="text-shade-red-400 p-6">Opening the book…</p>;
-
-  if (!available || chapters.length === 0) {
-    return (
-      <div className="p-8 rounded-xl bg-gradient-to-br from-fuchsia-950/30 via-shade-black-900 to-black border border-fuchsia-800/40 text-center">
-        <div className="text-4xl mb-4">📖</div>
-        <h2 className="text-2xl font-bold neon-text mb-2">Story Mode</h2>
-        <p className="text-shade-red-300">Coming Soon!</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="rounded-xl bg-gradient-to-br from-fuchsia-950/20 via-shade-black-900 to-black border border-fuchsia-800/40 p-6">
-      <h2 className="text-2xl font-bold neon-text mb-1">Shadow &amp; Light</h2>
-      <p className="text-shade-red-400 text-sm mb-6">Part One. You are Mercy.</p>
-      <ol className="space-y-3">
-        {chapters.map((ch) => {
-          const locked = level < ch.unlock_level;
-          return (
-            <li
-              key={ch.chapter_number}
-              className={`p-4 rounded-lg border transition-all ${
-                locked
-                  ? 'bg-shade-black-950/60 border-shade-black-700 opacity-60'
-                  : 'bg-shade-black-900/80 border-fuchsia-800/50'
-              }`}
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 className="font-bold text-shade-red-100">
-                  <span className="text-xs text-fuchsia-400 mr-2 font-normal tracking-widest uppercase">
-                    {ch.chapter_number === 0 ? 'Prologue' : `Chapter ${ch.chapter_number}`}
-                  </span>
-                  {ch.chapter_number === 0 ? '' : ch.title}
-                </h3>
-                <span className="text-xs text-shade-red-400 whitespace-nowrap">
-                  {locked ? `Level ${ch.unlock_level}` : 'Open'}
-                </span>
-              </div>
-              {ch.description && <p className="text-sm text-shade-red-300/80 mt-2 leading-relaxed">{ch.description}</p>}
-            </li>
-          );
-        })}
-      </ol>
-      <p className="text-shade-black-500 text-xs mt-6">
-        The chapters are written. Playing through them is coming next.
-      </p>
-    </div>
-  );
-}
-
 // Purchase slot confirmation modal with Square Payment
 function PurchaseSlotModal({
   slotNumber,
@@ -609,7 +526,7 @@ export default function GameDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [battles, setBattles] = useState<any[]>([]);
-  const [view, setView] = useState<'dashboard' | 'create' | 'setup' | 'story'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'create' | 'setup'>('dashboard');
   const [createSlot, setCreateSlot] = useState<number>(1);
   const [purchaseModal, setPurchaseModal] = useState<{ slot: number; price: number } | null>(null);
 
@@ -768,37 +685,6 @@ export default function GameDashboardPage() {
     );
   }
 
-  // Story mode view
-  if (view === 'story') {
-    return (
-      <div>
-        {slotInfo && (
-          <CharacterSlotSelector
-            slotInfo={slotInfo}
-            selectedCharacterId={selectedCharacterId}
-            onSelectCharacter={handleSelectCharacter}
-            onCreateNew={handleCreateNew}
-            onPurchaseSlot={handlePurchaseSlot}
-          />
-        )}
-        <div className="flex gap-2 mb-4">
-          <button
-            onClick={() => setView('dashboard')}
-            className="px-4 py-2 bg-shade-black-800 border border-shade-red-800 text-shade-red-400 rounded hover:border-shade-red-600 transition-all"
-          >
-            Dashboard
-          </button>
-          <button
-            className="px-4 py-2 bg-shade-black-700 neon-border text-shade-red-500 rounded"
-          >
-            Story Mode
-          </button>
-        </div>
-        <StoryMode level={character?.level ?? 0} />
-      </div>
-    );
-  }
-
   // Main dashboard view
   return (
     <div>
@@ -836,12 +722,12 @@ export default function GameDashboardPage() {
         >
           Gamer Profile
         </Link>
-        <button
-          onClick={() => setView('story')}
+        <Link
+          to="/shade/story"
           className="px-4 py-2 rounded-lg bg-shade-black-800 border border-shade-red-800/60 text-shade-red-300 hover:border-amber-500/60 hover:text-amber-300 transition-all"
         >
           Story Mode
-        </button>
+        </Link>
       </div>
 
       {/* Defense character: who gets challenged when someone attacks you */}

@@ -25,6 +25,8 @@ export default [
     route("shade/battle", "routes/game.storm8.tsx"),
     route("shade/character/:id", "routes/shade.character.$id.tsx"),  // Owner's character sheet
     route("shade/store", "routes/shade.store.tsx"),                  // Abilities + potions
+    route("shade/story", "routes/shade.story.tsx"),                  // Chapters of Shadow & Light
+    route("shade/story/:chapter", "routes/shade.story.$chapter.tsx"), // One chapter's missions
     route("shade/players", "routes/game.players.tsx"),               // Legacy -> battle
     route("shade/battles/:id", "routes/battles.$id.tsx"),
     route("shade/leaderboard", "routes/game.leaderboard.tsx"),

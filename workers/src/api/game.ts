@@ -10,6 +10,7 @@ import { MAX_LEVEL, getTotalStatPointsForLevel, getAllLevelAchievementsUpTo, get
 import { BASE_STATS, CHARACTER_CLASSES } from '../core/classes';
 import { ELEMENTS, ELEMENTLESS_CLASS, canHoldElement, elementForClass } from '../core/elements';
 import { regenUserCharacters } from '../core/regen';
+import story from './story';
 
 type App = {
   Bindings: Bindings;
@@ -1156,63 +1157,10 @@ game.post('/battles/:id/turn', zValidator('json', submitTurnSchema), async (c) =
 });
 
 // ============================================================================
-// STORY MODE (Coming Soon)
+// STORY MODE (api/story.ts, core/story.ts)
 // ============================================================================
 
-// Get story mode status
-game.get('/story', async (c) => {
-    const db = c.env.DB;
-
-    // Only chapters that are actually written. Availability is read off the data
-    // rather than hardcoded, so writing the next book is a migration, not a deploy.
-    const chapters = await db
-      .prepare('SELECT chapter_number, title, description, unlock_level FROM story_chapters WHERE is_available = TRUE ORDER BY chapter_number')
-      .all<{ chapter_number: number; title: string; description: string | null; unlock_level: number }>();
-
-    const rows = chapters.results ?? [];
-    return c.json({
-      data: {
-        available: rows.length > 0,
-        ...(rows.length ? {} : { message: 'Story mode is coming soon! Check back later for an epic adventure.' }),
-        chapters: rows,
-      }
-    });
-});
-
-// Get character story progress (placeholder)
-game.get('/story/progress', async (c) => {
-    const user = c.get('user');
-    const characterId = c.req.query('characterId');
-    const db = c.env.DB;
-
-    if (!characterId) {
-      return c.json({ error: 'Character ID required' }, 400);
-    }
-
-    // Verify character belongs to user
-    const character = await db.prepare('SELECT id FROM characters WHERE id = ? AND user_id = ?')
-      .bind(characterId, user.id).first();
-
-    if (!character) {
-      return c.json({ error: 'Character not found' }, 404);
-    }
-
-    const progress = await db.prepare(`
-      SELECT sp.*, sc.title, sc.chapter_number
-      FROM character_story_progress sp
-      JOIN story_chapters sc ON sp.chapter_id = sc.id
-      WHERE sp.character_id = ?
-      ORDER BY sc.chapter_number
-    `).bind(characterId).all();
-
-    return c.json({
-      data: {
-        available: false,
-        message: 'Story mode is coming soon!',
-        progress: progress.results || [],
-      }
-    });
-});
+game.route('/story', story);
 
 // ============================================================================
 // ACHIEVEMENTS

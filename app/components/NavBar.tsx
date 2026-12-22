@@ -51,6 +51,7 @@ export function NavBar() {
     const gameLinks = [
       ...(viewingSomeoneElse ? [characterLink] : []),
       { to: '/shade/dashboard', label: 'Dashboard' },
+      { to: '/shade/story', label: 'Story' },
       { to: '/shade/store', label: 'Store' },
       { to: '/shade/battle', label: 'Battle' },
       { to: '/shade/players', label: 'Players' },

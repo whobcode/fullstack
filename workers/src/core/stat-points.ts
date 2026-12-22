@@ -12,7 +12,7 @@ export interface StatPoints { hp: number; atk: number; def: number; spd: number;
 //   HP  = +100 each
 //   SPD = +2 each
 //   ATK/DEF = PCT_PER_STAT_POINT of the class BASE stat each
-const HP_PER_POINT = 100;
+export const HP_PER_POINT = 100;
 const SPD_PER_POINT = 2;
 
 export function allocateStatement(db: D1Database, ch: { id: string; class: string }, pts: StatPoints) {
