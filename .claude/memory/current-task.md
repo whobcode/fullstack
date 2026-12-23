@@ -14,8 +14,8 @@ Text: `curl -s https://library.hwmnbn.me/whobshade/lib/download/book-one/md` (ab
 
 | Part | Game chapters | Book chapters | Scenes |
 | --- | --- | --- | --- |
-| Two, *Levi, the Hero* | 13–24 | The Pocket … Above the Pocket | 80 |
-| Three, *Love & Hate* | 25–36 | Two Years Old … The Door | 65 |
+| Two, *Levi, the Hero* | 13–24 | The Pocket … Above the Pocket | 76 |
+| Three, *Love & Hate* | 25–36 | Two Years Old … The Door | 69 |
 
 Chapter pages are `https://library.hwmnbn.me/whobshade/lib/books/book-one/<slug>`, the title in lowercase with hyphens. Part One's text was edited lightly after its missions were written (months and seasons in Mercy, The Hold and Shades); no mission contradicts it.
 
