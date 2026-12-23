@@ -9,8 +9,8 @@ import type { AuthenticatedUser } from './middleware/auth';
 import { actingCharId } from '../core/acting-character';
 import { applyResourceRegeneration } from '../core/regen';
 import {
-  StoryError, chapterLock, chapterXpBudget, energyOf, isMastered, loadStory, missionOpen, parseBoss, playMission,
-  xpPerRun, type StoryChapter, type StoryMission,
+  STORY_PARTS, StoryError, chapterLock, chapterXpBudget, chooseSide, energyOf, isMastered, loadStory, missionOpen, needsSide,
+  parseBoss, playMission, xpPerRun, type StoryChapter, type StoryCharacter, type StoryMission,
 } from '../core/story';
 
 type App = { Bindings: Bindings; Variables: { user: AuthenticatedUser } };
@@ -35,13 +35,14 @@ async function storyFor(c: Context<App>) {
 
 const characterView = (ch: Awaited<ReturnType<typeof storyFor>>['character']) => ({
   id: ch.id, gamertag: ch.gamertag, level: ch.level, health: ch.current_health, max_health: ch.max_health,
-  energy: energyOf(ch),
+  energy: energyOf(ch), side: ch.story_side,
 });
 
-function chapterView(ch: StoryChapter, chapters: StoryChapter[], missions: StoryMission[], level: number) {
+function chapterView(ch: StoryChapter, chapters: StoryChapter[], missions: StoryMission[], { level, story_side }: Pick<StoryCharacter, 'level' | 'story_side'>) {
   const mine = missions.filter((m) => m.chapter_number === ch.chapter_number);
   return {
     chapter_number: ch.chapter_number,
+    part: ch.part,
     title: ch.title,
     description: ch.description,
     unlock_level: ch.unlock_level,
@@ -51,7 +52,8 @@ function chapterView(ch: StoryChapter, chapters: StoryChapter[], missions: Story
     missions_total: mine.length,
     missions_mastered: mine.filter(isMastered).length,
     fights: mine.filter((m) => m.boss_json).length,
-    ability: ch.ability_id
+    // Which power it teaches can wait on who you choose to be.
+    ability: ch.ability_id && (ch.completed || story_side || !ch.by_side)
       ? { name: ch.ability_name, description: ch.ability_description, attack: ch.ability_attack, defense: ch.ability_defense }
       : null,
   };
@@ -62,7 +64,8 @@ story.get('/', async (c) => {
   return c.json({
     data: {
       character: characterView(character),
-      chapters: chapters.map((ch) => chapterView(ch, chapters, missions, character.level)),
+      parts: STORY_PARTS.filter((p) => chapters.some((ch) => ch.part === p.part)),
+      chapters: chapters.map((ch) => chapterView(ch, chapters, missions, character)),
     },
   });
 });
@@ -73,7 +76,7 @@ story.get('/:chapter{[0-9]+}', async (c) => {
   const chapter = chapters.find((ch) => ch.chapter_number === n);
   if (!chapter) throw new StoryError('No such chapter.', 404);
 
-  const view = chapterView(chapter, chapters, missions, character.level);
+  const view = chapterView(chapter, chapters, missions, character);
   const mine = missions.filter((m) => m.chapter_number === n);
   const budget = chapterXpBudget(chapters, n);
   const next = chapters.find((ch) => ch.chapter_number === n + 1);
@@ -81,10 +84,11 @@ story.get('/:chapter{[0-9]+}', async (c) => {
     data: {
       character: characterView(character),
       chapter: view,
-      next: next ? { chapter_number: next.chapter_number, title: next.title, locked: chapterLock(chapters, n + 1, character.level) } : null,
+      part: STORY_PARTS.find((p) => p.part === chapter.part) ?? null,
+      next: next ? { chapter_number: next.chapter_number, part: next.part, title: next.title, locked: chapterLock(chapters, n + 1, character.level) } : null,
       missions: mine.map((m) => {
-        // A scene you haven't reached keeps its text to itself.
-        const open = !view.locked && missionOpen(mine, m);
+        // A scene you haven't reached keeps its text to itself, and so does one you haven't picked a side for.
+        const open = !view.locked && !needsSide(m, character.story_side) && missionOpen(mine, m);
         const boss = parseBoss(m.boss_json);
         return {
           id: m.id,
@@ -111,6 +115,15 @@ story.post('/missions/:id', async (c) => {
   const characterId = await actingCharId(db, c, c.get('user').id);
   if (!characterId) throw new StoryError('Character not found', 404);
   return c.json({ data: await playMission(db, characterId, c.req.param('id')) });
+});
+
+/** Who to be in Part Three: { side: 'levi' | 'mercy' }. It can be changed at any time. */
+story.post('/side', async (c) => {
+  const db = c.env.DB;
+  const characterId = await actingCharId(db, c, c.get('user').id);
+  if (!characterId) throw new StoryError('Character not found', 404);
+  const body = await c.req.json().catch(() => null) as { side?: unknown } | null;
+  return c.json({ data: { side: await chooseSide(db, characterId, body?.side) } });
 });
 
 export default story;

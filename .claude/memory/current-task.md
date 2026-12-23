@@ -1,55 +1,55 @@
-# Current task: Story Mode, Parts Two and Three
+# Current task: Story Mode, the whole book
 
 _Last updated 2026-12-23. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
 
 ## Where it stands
 
-- **Part One is live** at `/shade/story` (PR #55, migration `0039_story_mode.sql`): 13 chapters, 57 missions, 8 fights, 12 powers. A level-1 character who only plays the story ends at level 64 with exactly 12,755 XP. That target was the owner's.
-- **The book is now finished**, and Parts Two and Three are not in the game yet. That is the next job.
-- Not yet done: nobody has confirmed a signed-in run on production. It was played through signed in on a local copy only.
+- **Part One is live** (PR #55, migration `0039`).
+- **Parts Two and Three are built** in PR #56 (migration `0040_story_parts_two_three.sql`), waiting on the owner to try them and merge. 24 chapters, 145 missions, 24 fights, and 24 powers a character can learn (31 exist, because seven chapters teach Levi and Mercy different ones).
+- Played through over HTTP on a local copy: level 1 to 112 as Levi, and Part Three again as Mercy. Nobody has confirmed a signed-in run on production, of any part.
 
-## What's left of the book
+## What the owner decided (2026-12-23)
 
-Text: `curl -s https://library.hwmnbn.me/whobshade/lib/download/book-one/md` (about 117K words; chapters are `## `, scenes split on `* * *`). Read it before writing missions.
+In their words: "play as levi. part 3 you choose between levi or mercy since thats where the final fight will be, be sure to keep canon with the story, level 100 and then no more level requirement for story mode. level 100 unlocks them all. do what you want with the powers gained, if i like it we will keep it or change it if i dont. keep it same pace, it is ok to take longer."
 
-| Part | Game chapters | Book chapters | Scenes |
-| --- | --- | --- | --- |
-| Two, *Levi, the Hero* | 13–24 | The Pocket … Above the Pocket | 76 |
-| Three, *Love & Hate* | 25–36 | Two Years Old … The Door | 69 |
+How that was read:
 
-Chapter pages are `https://library.hwmnbn.me/whobshade/lib/books/book-one/<slug>`, the title in lowercase with hyphens. Part One's text was edited lightly after its missions were written (months and seasons in Mercy, The Hold and Shades); no mission contradicts it.
+- **The player chooses**, per character, and can change their mind at any time.
+- **At level 100 every chapter in the book is open**, in any order. Below 100 a chapter still waits for the one before it.
+- **Part Three pays one level a chapter**, ending at 112. The owner didn't set that number.
+- **Same pace** is the same energy per scene (about 23), so Parts Two and Three are 3,375 energy, about 12 days of regeneration.
+- **Currency** climbs more slowly than in Part One: `energy × (205 + 5 × (chapter − 12))`, ±15%. Part One's formula would have paid for a full set of store abilities.
+- **Powers** are a first draft the owner may want changed: 200 points each in Part Two, 250 in Part Three. All 36 a character can hold come to 7,550, under four maxed store slots of twelve.
 
-## Ask the owner first
+## Canon, and the places the game goes past it
 
-1. **What level should each part end at?** The curve is steep: level 64 is 12,755 XP, 80 is 43,699, 100 is 203,681, 150 is 9.5 million, 300 is 985 billion.
-2. **Who do you play?** Part One is Mercy. Part Two is headed "Levi, the Hero", and Part Three moves on again.
-3. **What do the new chapters teach**, and how much should it be worth? Part One's 12 powers come to 2,150 points, about one maxed store slot, and they count in PvP.
-4. **How long should it take?** Part One is 1,312 energy, about 4½ days of regeneration. One mission for each of 145 more scenes is a much longer road.
+- Outcomes are the book's. Winning a fight never changes what happens next: Mr. Otis dies, nobody wins above the Pocket, and both of them die on the seventh day.
+- **Mercy in chapters 25–31 is the boy under the car.** He can hear a little, he can't see, and he has the left hand. He doesn't know the twins until Levi tells him about them, so his text mustn't.
+- **Chapters 32–36 are watched from the sun**, because by then both of them are in it. The book says that's where people go; it doesn't say they can see from there. That is the game's addition.
+- Chapter 21 is Quira's, and says so. Levi isn't in it.
+- Don't put Quira in the sun. She died before anyone went there, and the book doesn't say.
 
-## How Part One was decided (keep unless told otherwise)
+## How it was decided (keep unless told otherwise)
 
-- One mission per scene. Second-person text written for the game, 2–4 sentences, never the book's own prose, plus a link to the chapter.
-- 5 runs master a mission; a fight costs double and is mastered by one win. Energy cost 2–9 a run by chapter, never over 20 (the energy a character has with no points in it).
-- Currency per run: `energy × (25 + 15 × chapter)`, ±15%.
-- Fights only where the book has one. Chapters 11 and 12 have none on purpose.
+- One mission per scene. Second-person text written for the game, 2–4 sentences, plus a link to the chapter. It isn't the book's prose, though it echoes a phrase here and there.
+- 5 runs master a mission; a fight costs double and is mastered by one win. Never over 20 energy a run (what a character has with no points in it).
+- Fights only where the book has one.
 - The writing doesn't cheer for the Hold. It lets the player feel what it costs.
 
 ## Easy to get wrong
 
-- **Chapter 13 must unlock at 64.** A chapter pays the XP up to the next chapter's `unlock_level`, so chapter 12's reward changes the moment a chapter 13 exists. `PART_ONE_END_LEVEL` in `workers/src/core/story.ts` only applies to the last chapter; it has to become the end of the last part.
-- **Bosses are sized from the powers taught before them**, so changing a power's points changes every later fight. Re-tune `atk` in `boss_json` by simulation. The bar for Part One: with points split evenly between health, attack and defense, every class and element wins about 85% of the time or better, with no store gear. `test/story.test.ts` enforces 75%.
+- **Moving a gate moves the XP** of that chapter and the one before it.
+- **Bosses are sized from the powers taught before them**, so changing a power's points changes every later fight. A chapter's Levi and Mercy powers must be worth the same total. Re-tune `atk` in `boss_json` by simulation: with points split evenly between health, attack and defense, every class and element should win about 85% of the time or better, with no store gear. `test/story.test.ts` enforces 75%.
 - **A story fight never writes health back.** A character at 0 can't be attacked, so it would be a way to hide from PvP.
 - **Story abilities cost 0**, so the purchase and sell endpoints must keep refusing `kind = 'story'`.
-- `test/story.test.ts` has Part One's totals written in (57 missions, 13 chapters' scenes and budgets). Extend it; don't loosen it.
-- The pages say "Part One. You are Mercy" and "That's the end of Part One" in `app/routes/shade.story.tsx` and `shade.story.$chapter.tsx`, and the list has no grouping by part.
-- The next migration is `0040`. Keep it additive.
+- Never edit a migration that has been applied. Once `0040` is live, text and balance changes need a new one.
 
 ## Working on it
 
 - `npm test` plays the whole story against the real migrations; `npm run typecheck`; `npm run build`.
 - Vitest stays on 3.x: npm 10 crashes resolving 4.x here.
 - To run it locally: `npx wrangler d1 migrations apply social_rpg_db --local --config wrangler.toml`, then `npm run dev`. Character ids must be UUIDs. A session row's `token_hash` is the SHA-256 hex of the `session_token` cookie. If the dev server dies on "not valid JSON" behind a proxy, pass a config with `inspectorPort: false` to the Cloudflare plugin.
-- **Merging to `main` deploys.** The migration runs by itself from `migrate.yml`; last time it landed 18 seconds before the new code. Don't merge without the owner saying so.
+- Pushing a branch uploads a version but doesn't put it live. **Merging to `main` deploys**, and the migration runs by itself from `migrate.yml`. Until both land the story pages can error for a few seconds. Don't merge without the owner saying so.
 
 ## Noticed, not fixed
 

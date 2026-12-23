@@ -116,27 +116,43 @@ to know about it.
 
 ## Story Mode
 
-*Shadow & Light*, Part One, played as Mercy (`/shade/story`). Rules live in
+All of *Shadow & Light* (`/shade/story`), in the book's three parts. Rules live in
 `workers/src/core/story.ts`, the API in `workers/src/api/story.ts`, and all of the
-content (chapters, missions, bosses, abilities) in migration 0039.
+content (chapters, missions, bosses, abilities) in migrations 0039 and 0040.
 
-- **Missions.** Every scene of the book is one mission, 57 in all. A run spends
+| Part | Chapters | You are | Levels | Scenes | Fights | Energy |
+|---|---|---|---|---|---|---|
+| One, *Mercy, Lord Mercy* | 0–12 | Mercy | 1 → 64 | 57 | 8 | 1,312 |
+| Two, *Levi, the Hero* | 13–24 | Levi | 64 → 100 | 76 | 13 | 1,763 |
+| Three, *Love & Hate* | 25–36 | Levi or Mercy | 100 → 112 | 69 | 11 | 1,612 |
+
+- **Levi or Mercy.** In Part Three the player picks a side (`characters.story_side`,
+  `POST /api/game/story/side`) and can change it at any time. Every scene there is
+  told twice: the `missions` row is Levi's telling and `mercy_json` holds Mercy's.
+  Only the words differ. Cost, rewards, the strength of a fight and what happens are
+  the same. Chapters 25–31 teach a different power to each side
+  (`story_chapters.mercy_ability_id`), worth the same total; a chapter teaches one
+  power, once, to whoever it is finished as.
+- **Missions.** Every scene of the book is one mission, 202 in all. A run spends
   **energy**, which nothing else does, and pays XP and currency. Five runs master a
   mission. Scenes open in order, each once the one before it has been played.
 - **Chapters** open when the one before is finished *and* the character is at its
-  `unlock_level`. Progress is per character.
-- **The XP is a budget.** A chapter pays exactly the XP between its unlock level and
-  the next chapter's (the last pays up to `PART_ONE_END_LEVEL`, 64), split by energy
-  spent. A level-1 character who only plays the story reaches each gate as they
-  finish the chapter before it and ends at level **64** with **12,755 XP**. XP is
+  `unlock_level`. From level 100 (`STORY_OPEN_LEVEL`) every chapter is open, in any
+  order. Progress is per character.
+- **The XP is a budget.** A chapter pays exactly the XP between the level it starts at
+  and the level the next one does, split by energy spent. It starts at its unlock
+  level; Part Three's chapters all unlock at 100, so each is worth one level more. A
+  level-1 character who only plays the story reaches each gate as they finish the
+  chapter before it: level **64** after Part One (12,755 XP), **100** after Part Two
+  and **112** at the end. XP is
   only paid on the way to mastery; after that a mission still pays currency. Moving
   a gate moves the XP with it.
-- **Fights.** Eight missions are fights through `resolveBattle()`, mastered by one
+- **Fights.** 32 missions are fights through `resolveBattle()`, mastered by one
   win. The boss is synthetic: it is built from the points a story-only character has
   by that chapter, times the `hp`/`atk`/`def` weights in `missions.boss_json`. They
   are tuned so that every class and element wins about 85% of the time or better on
   story progress alone *if its points are spent*, health and defense above all.
-  Tests hold them to that. The last two chapters have no fights, on purpose.
+  Tests hold them to that. The last two chapters of Part One have no fights, on purpose.
 - **A fight never writes health back.** A character at 0 can't be attacked, so a
   story loss that cost health would be a way to hide from PvP. A loss costs its
   energy and pays nothing. Trophies are untouched either way.

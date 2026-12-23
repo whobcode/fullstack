@@ -9,7 +9,8 @@ import { allocateStatement } from "../workers/src/core/stat-points";
 import { statGainFromPoints } from "../workers/src/core/abilities";
 import { resolveBattle } from "../workers/src/core/storm8-battle-engine";
 import {
-  PART_ONE_END_LEVEL, StoryError, abilityPointsBefore, bossStats, chapterXpBudget, loadStory, parseBoss, playMission, xpPerRun,
+  STORY_OPEN_LEVEL, STORY_PARTS, StoryError, abilityPointsBefore, bossStats, chapterLock, chapterStartLevels, chapterXpBudget, chooseSide,
+  loadStory, parseBoss, playMission, xpPerRun, type StorySide,
 } from "../workers/src/core/story";
 
 let sqlite: DatabaseSync, db: D1Database, id: string;
@@ -29,11 +30,11 @@ async function spend() {
   if (third) await allocateStatement(db, { id, class: String(c.class) }, { hp: third, atk: third, def: third, spd: 0 }).run();
 }
 
-/** Play from wherever this character is to the end of `last`, story only, and count the energy. */
-async function playThrough(last: number, each?: (chapter: number) => void) {
+/** Play from chapter `first` to the end of `last`, story only, and count the energy. */
+async function playThrough(last: number, each?: (chapter: number) => void, first = 0) {
   let energy = 0;
   const { chapters, missions } = await loadStory(db, id);
-  for (const ch of chapters.filter((c) => c.chapter_number <= last)) {
+  for (const ch of chapters.filter((c) => c.chapter_number >= first && c.chapter_number <= last)) {
     each?.(ch.chapter_number);
     for (const m of missions.filter((x) => x.chapter_number === ch.chapter_number)) {
       for (let done = false, tries = 0; !done; ) {
@@ -49,6 +50,18 @@ async function playThrough(last: number, each?: (chapter: number) => void) {
   return energy;
 }
 
+/** Put this character where finishing `chapter` on story alone would have: its level, its XP, its powers. */
+async function skipTo(chapter: number) {
+  const { chapters } = await loadStory(db, id);
+  const level = chapterStartLevels(chapters)[chapter];
+  set(`level = ${level}, xp = ${getXpForLevel(level)}, unspent_stat_points = ${getTotalStatPointsForLevel(level)}`);
+  for (const ch of chapters.filter((c) => c.chapter_number < chapter)) {
+    sqlite.prepare("INSERT INTO character_story_progress (character_id, chapter_id, completed) VALUES (?, ?, TRUE)").run(id, ch.id);
+    if (ch.ability_id) sqlite.prepare("INSERT INTO character_abilities (character_id, ability_id, quantity) VALUES (?, ?, 1)").run(id, ch.ability_id);
+  }
+}
+const powers = () => sqlite.prepare("SELECT ability_id FROM character_abilities WHERE character_id = ? ORDER BY ability_id").all(id).map((x) => x.ability_id);
+
 describe("the story's XP budget", () => {
   it("takes a level-1 character to exactly level 64, reaching every gate as the chapter before it ends", async () => {
     const { chapters } = await loadStory(db, id);
@@ -56,7 +69,7 @@ describe("the story's XP budget", () => {
       expect(char().level, `level on reaching chapter ${n}`).toBe(chapters[n].unlock_level);
     });
     expect(char().xp).toBe(12_755);
-    expect(char().xp).toBe(getXpForLevel(PART_ONE_END_LEVEL));
+    expect(char().xp).toBe(getXpForLevel(64));
     expect(char().level).toBe(64);
     expect(energy).toBeGreaterThanOrEqual(1312); // more only if a fight was lost on the way
     // Every point the levels are worth was handed out.
@@ -66,9 +79,43 @@ describe("the story's XP budget", () => {
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM character_abilities WHERE character_id = ?").get(id)).toEqual({ n: 12 });
   });
 
+  it("goes on from there to exactly level 100 as Levi, and one more level for each chapter of Part Three", async () => {
+    await skipTo(13);
+    const { chapters } = await loadStory(db, id);
+    expect(char().level).toBe(64);
+    const two = await playThrough(24, (n) => {
+      expect(char().level, `level on reaching chapter ${n}`).toBe(chapters[n].unlock_level);
+    }, 13);
+    expect(char().level).toBe(100);
+    expect(char().xp).toBe(getXpForLevel(100));
+    expect(two).toBeGreaterThanOrEqual(1763);
+
+    await chooseSide(db, id, "levi");
+    const three = await playThrough(36, (n) => {
+      expect(char().level, `level on reaching chapter ${n}`).toBe(100 + n - 25);
+    }, 25);
+    expect(char().level).toBe(112);
+    expect(char().xp).toBe(getXpForLevel(112));
+    expect(three).toBeGreaterThanOrEqual(1612);
+    expect(powers()).toHaveLength(36);
+  });
+
+  it("keeps Part One's pace: about 23 energy a scene", async () => {
+    const { chapters, missions } = await loadStory(db, id);
+    const pace = STORY_PARTS.map(({ part }) => {
+      const mine = missions.filter((m) => chapters[m.chapter_number].part === part);
+      return mine.reduce((sum, m) => sum + m.energy_cost * m.mastery_runs, 0) / mine.length;
+    });
+    for (const p of pace) expect(p).toBeCloseTo(23.2, 0);
+  });
+
   it("adds up, chapter by chapter", async () => {
     const { chapters } = await loadStory(db, id);
-    const budgets = chapters.map((c) => chapterXpBudget(chapters, c.chapter_number));
+    const all = chapters.map((c) => chapterXpBudget(chapters, c.chapter_number));
+    expect(all.reduce((a, b) => a + b)).toBe(getXpForLevel(112));
+    expect(all.slice(13, 25).reduce((a, b) => a + b)).toBe(getXpForLevel(100) - getXpForLevel(64));
+    expect(Math.min(...all)).toBeGreaterThan(0);
+    const budgets = all.slice(0, 13);
     expect(budgets).toEqual([146, 69, 102, 114, 203, 297, 438, 642, 944, 1066, 1887, 2773, 4074]);
     expect(budgets.reduce((a, b) => a + b)).toBe(12_755);
   });
@@ -106,6 +153,20 @@ describe("playing", () => {
     set("level = 5");
     await expect(playMission(db, id, "story-01-01")).rejects.toThrow("Opens at level 6");
     await expect(playMission(db, id, "nope")).rejects.toThrow(StoryError);
+  });
+
+  it("opens the whole story at level 100, and not a level sooner", async () => {
+    const { chapters } = await loadStory(db, id);
+    expect(STORY_OPEN_LEVEL).toBe(100);
+    expect(Math.max(...chapters.map((c) => c.unlock_level))).toBe(100);
+    expect(chapters.map((c) => chapterLock(chapters, c.chapter_number, 100))).toEqual(chapters.map(() => null));
+    expect(chapters.filter((c) => !chapterLock(chapters, c.chapter_number, 99)).map((c) => c.chapter_number)).toEqual([0]);
+
+    set("level = 100");
+    const r = await playMission(db, id, "story-24-01"); // with nothing before it played
+    expect(r.won).toBe(true);
+    await expect(playMission(db, id, "story-24-02")).resolves.toBeTruthy();
+    await expect(playMission(db, id, "story-24-04")).rejects.toThrow("scene before this one");
   });
 
   it("can't spend the same energy, or be paid for the same run, twice at once", async () => {
@@ -168,14 +229,18 @@ describe("fights", () => {
   it("every boss is beatable by every class and element on story progress alone, if points are spent", async () => {
     const { chapters, missions } = await loadStory(db, id);
     const bosses = missions.filter((m) => m.boss_json);
-    expect(bosses).toHaveLength(8);
+    expect(bosses).toHaveLength(32);
     let last = 0;
+    const toughness = new Map<string, number>();
     for (const m of bosses) {
       const ch = chapters.find((c) => c.chapter_number === m.chapter_number)!;
       const held = abilityPointsBefore(chapters, ch.chapter_number);
       const boss = bossStats(ch.unlock_level, parseBoss(m.boss_json)!, held);
-      expect(boss.max_health).toBeGreaterThanOrEqual(last); // each is at least as tough as the last
-      last = boss.max_health;
+      if (ch.part < 3) {
+        expect(boss.max_health).toBeGreaterThanOrEqual(last); // each is at least as tough as the last
+        last = boss.max_health;
+      }
+      toughness.set(m.id, boss.max_health);
       const learned = chapters.filter((c) => c.chapter_number < ch.chapter_number);
       const atkPts = learned.reduce((s, c) => s + c.ability_attack, 0), defPts = learned.reduce((s, c) => s + c.ability_defense, 0);
       const third = Math.floor(getTotalStatPointsForLevel(ch.unlock_level) / 3);
@@ -191,6 +256,70 @@ describe("fights", () => {
         expect(wins, `${boss.id} ${m.name}: ${cls}/${element}`).toBeGreaterThanOrEqual(75);
       }
     }
+    // Nothing in the story is harder to put down than Hate on the seventh day.
+    expect([...toughness].sort((a, b) => b[1] - a[1])[0][0]).toBe("story-31-03");
+  });
+});
+
+describe("Levi or Mercy", () => {
+  const as = async (side: StorySide) => { await chooseSide(db, id, side); return loadStory(db, id); };
+
+  it("is asked once Part Three opens, and nothing in it plays until it's answered", async () => {
+    await expect(chooseSide(db, id, "mercy")).rejects.toThrow("Part Three isn't open yet");
+    await skipTo(25);
+    await expect(playMission(db, id, "story-25-01")).rejects.toThrow("Levi or Mercy");
+    expect(char().current_energy).toBe(20);
+    for (const bad of ["quira", "", null, undefined, 1]) await expect(chooseSide(db, id, bad)).rejects.toThrow(StoryError);
+    await chooseSide(db, id, "mercy");
+    expect((await playMission(db, id, "story-25-01")).mission.name).toBe("Under the Buick");
+  });
+
+  it("tells every scene of Part Three from both sides, and changes only the words", async () => {
+    await skipTo(25);
+    const levi = await as("levi"), mercy = await as("mercy");
+    expect(levi.missions).toHaveLength(mercy.missions.length);
+    levi.missions.forEach((l, i) => {
+      const m = mercy.missions[i];
+      if (l.chapter_number < 25) return expect(m).toEqual(l);
+      expect(m.description, l.id).not.toBe(l.description);
+      expect(m.description.length, l.id).toBeGreaterThan(80);
+      expect(m.name.length, l.id).toBeGreaterThan(0);
+      for (const k of ["id", "energy_cost", "mastery_runs", "currency_reward_min", "currency_reward_max"] as const) expect(m[k]).toBe(l[k]);
+      const [lb, mb] = [parseBoss(l.boss_json), parseBoss(m.boss_json)];
+      expect(!!mb).toBe(!!lb);
+      if (!lb || !mb) return;
+      expect([mb.hp, mb.atk, mb.def, mb.element]).toEqual([lb.hp, lb.atk, lb.def, lb.element]);
+      expect(mb.win, l.id).not.toBe(lb.win);
+      expect(mb.lose, l.id).not.toBe(lb.lose);
+    });
+  });
+
+  it("teaches the power of whoever the chapter is finished as, worth the same, and never both", async () => {
+    await skipTo(25);
+    const levi = (await as("levi")).chapters, mercy = (await as("mercy")).chapters;
+    levi.forEach((l, i) => expect(l.ability_attack + l.ability_defense, l.title).toBe(mercy[i].ability_attack + mercy[i].ability_defense));
+    const differ = levi.filter((l, i) => l.ability_id !== mercy[i].ability_id).map((l) => l.chapter_number);
+    expect(differ).toEqual([25, 26, 27, 28, 29, 30, 31]); // after that they're both at the same fire
+
+    await playThrough(25, undefined, 25);
+    expect(powers()).toContain("story-split-knuckles");
+    // Changing sides keeps the runs, the chapter and the power, and doesn't hand out the other one.
+    const { chapters } = await as("levi");
+    expect(chapters[25]).toMatchObject({ completed: 1, ability_id: "story-split-knuckles" });
+    expect(chapters[26].ability_id).toBe("story-find-the-note");
+    refill();
+    const again = await playMission(db, id, "story-25-01");
+    expect(again).toMatchObject({ xp_gained: 0, chapter_mastered: null });
+    expect(powers()).not.toContain("story-the-gap");
+  });
+
+  it("can be played to the end as Mercy too", async () => {
+    await skipTo(25);
+    await chooseSide(db, id, "mercy");
+    await playThrough(36, undefined, 25);
+    expect(char().xp).toBe(getXpForLevel(112));
+    expect(powers()).toHaveLength(36);
+    expect(powers()).toContain("story-hold-the-door");
   });
 });
 
@@ -214,10 +343,17 @@ describe("story abilities", () => {
 });
 
 describe("the content", () => {
-  it("has a mission for all 57 scenes, in order, that a character with no extra energy can afford", async () => {
+  it("has a mission for all 202 scenes, in order, that a character with no extra energy can afford", async () => {
     const { chapters, missions } = await loadStory(db, id);
-    expect(missions).toHaveLength(57);
-    expect(chapters.map((c) => missions.filter((m) => m.chapter_number === c.chapter_number).length)).toEqual([1, 4, 3, 3, 6, 5, 6, 4, 6, 4, 4, 4, 7]);
+    expect(missions).toHaveLength(202);
+    expect(chapters.map((c) => missions.filter((m) => m.chapter_number === c.chapter_number).length)).toEqual([
+      1, 4, 3, 3, 6, 5, 6, 4, 6, 4, 4, 4, 7,
+      8, 4, 5, 6, 5, 4, 7, 10, 7, 6, 5, 9,
+      4, 6, 6, 6, 5, 5, 5, 6, 6, 6, 6, 8,
+    ]);
+    expect(chapters.map((c) => c.part)).toEqual([...Array(13).fill(1), ...Array(12).fill(2), ...Array(12).fill(3)]);
+    // Only Part Three is told twice.
+    expect(missions.every((m) => (m.mercy_json !== null) === (m.chapter_number >= 25))).toBe(true);
     for (const c of chapters) {
       const mine = missions.filter((m) => m.chapter_number === c.chapter_number);
       expect(mine.map((m) => m.scene_number)).toEqual(mine.map((_, i) => i + 1));
@@ -225,7 +361,7 @@ describe("the content", () => {
       expect(!!c.ability_id).toBe(c.chapter_number > 0);
     }
     for (const m of missions) expect(m.energy_cost, m.name).toBeLessThanOrEqual(20);
-    // The last two chapters are where he puts the power down. No fights.
-    expect(missions.filter((m) => m.chapter_number >= 11 && m.boss_json)).toEqual([]);
+    // The last two chapters of Part One are where he puts the power down. No fights.
+    expect(missions.filter((m) => [11, 12].includes(m.chapter_number) && m.boss_json)).toEqual([]);
   });
 });
