@@ -3,6 +3,13 @@ import type { BattleData } from "../components/BattleArena";
 
 export type StoryAbility = { name: string; description: string; attack: number; defense: number };
 
+/** Who a character is in Part Three. */
+export type StorySide = "levi" | "mercy";
+export const sideName = (s: StorySide) => (s === "levi" ? "Levi" : "Mercy");
+
+/** `plays` is null where the player chooses. */
+export type StoryPart = { part: number; title: string; plays: StorySide | null };
+
 export type StoryCharacter = {
   id: string;
   gamertag: string | null;
@@ -10,10 +17,13 @@ export type StoryCharacter = {
   health: number;
   max_health: number;
   energy: { current: number; max: number; next_at: string | null };
+  /** Null until it's chosen. */
+  side: StorySide | null;
 };
 
 export type StoryChapter = {
   chapter_number: number;
+  part: number;
   title: string;
   description: string | null;
   unlock_level: number;
@@ -54,6 +64,8 @@ export type MissionOutcome = {
   chapter_mastered: { title: string; ability: StoryAbility | null } | null;
   battle: BattleData | null;
 };
+
+export const partLabel = (n: number) => `Part ${["One", "Two", "Three"][n - 1] ?? n}`;
 
 export const chapterLabel = (n: number) => (n === 0 ? "Prologue" : `Chapter ${n}`);
 

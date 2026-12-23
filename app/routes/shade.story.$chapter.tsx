@@ -6,14 +6,16 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { BattleArena } from "../components/BattleArena";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { EnergyMeter } from "../components/EnergyMeter";
+import { StorySidePicker } from "../components/StorySidePicker";
 import {
-  abilityWorth, chapterLabel, type MissionOutcome, type StoryChapter, type StoryCharacter, type StoryMission,
+  abilityWorth, chapterLabel, partLabel, sideName, type MissionOutcome, type StoryChapter, type StoryCharacter, type StoryMission, type StoryPart,
 } from "../lib/story";
 
 type ChapterData = {
   character: StoryCharacter;
   chapter: StoryChapter;
-  next: { chapter_number: number; title: string; locked: string | null } | null;
+  part: StoryPart | null;
+  next: { chapter_number: number; part: number; title: string; locked: string | null } | null;
   missions: StoryMission[];
 };
 
@@ -70,7 +72,8 @@ export default function StoryChapterPage() {
     );
   }
 
-  const { character, chapter, missions, next } = data;
+  const { character, chapter, part, missions, next } = data;
+  const choosing = part?.plays === null;
   const unspent = activeCharacter?.unspent_stat_points ?? 0;
 
   return (
@@ -79,7 +82,9 @@ export default function StoryChapterPage() {
 
       <header className="space-y-3">
         <div>
-          {n > 0 && <p className="text-xs text-fuchsia-300 tracking-widest uppercase">{chapterLabel(n)}</p>}
+          <p className="text-xs text-fuchsia-300 tracking-widest uppercase">
+            {[part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `You are ${sideName(part.plays)}`].filter(Boolean).join(" · ")}
+          </p>
           <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
         </div>
         {chapter.description && <p className="text-shade-red-200/90 leading-relaxed">{chapter.description}</p>}
@@ -116,28 +121,35 @@ export default function StoryChapterPage() {
       {chapter.locked ? (
         <p className="p-4 rounded-xl border border-white/10 bg-shade-black-950/60 text-shade-red-300">🔒 This chapter isn't open yet. {chapter.locked}.</p>
       ) : (
-        <ol className="space-y-3">
-          {missions.map((m) => (
-            <li key={m.id}>
-              <MissionCard
-                mission={m} energy={character.energy.current} busy={busy} onPlay={() => play(m)}
-                outcome={outcome?.missionId === m.id ? outcome : null}
-                avatar={activeCharacter?.avatar_url} sheet={`/shade/character/${character.id}`} unspent={unspent}
-              />
-            </li>
-          ))}
-        </ol>
+        <div className="space-y-5">
+          {/* Changing sides clears the last result: it was told from the other one. */}
+          {choosing && <StorySidePicker characterId={character.id} side={character.side} onChange={() => { setOutcome(null); return load(); }} />}
+          {(!choosing || character.side) && (
+            <ol className="space-y-3">
+              {missions.map((m) => (
+                <li key={m.id}>
+                  <MissionCard
+                    mission={m} energy={character.energy.current} busy={busy} onPlay={() => play(m)}
+                    outcome={outcome?.missionId === m.id ? outcome : null}
+                    avatar={activeCharacter?.avatar_url} sheet={`/shade/character/${character.id}`} unspent={unspent}
+                  />
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       )}
 
       {chapter.completed && (
         <div className="p-5 rounded-xl border border-emerald-600/50 bg-emerald-950/20 text-center space-y-3">
           <p className="font-bold text-emerald-300">{chapter.title}: finished</p>
+          {next && next.part !== chapter.part && <p className="text-sm text-shade-red-200">That's the end of {partLabel(chapter.part)}.</p>}
           {next ? (
             next.locked
               ? <p className="text-sm text-shade-red-200">Next is {next.title}. {next.locked}.</p>
               : <Link to={`/shade/story/${next.chapter_number}`} className="inline-block px-5 py-2.5 rounded-lg font-bold bg-gradient-to-r from-fuchsia-700 to-fuchsia-500 text-white">Next: {next.title} →</Link>
           ) : (
-            <p className="text-sm text-shade-red-200">That's the end of Part One.</p>
+            <p className="text-sm text-shade-red-200">That's the end of the book.</p>
           )}
         </div>
       )}
@@ -181,7 +193,7 @@ function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet,
         <div className="space-y-1.5">
           <Mastery runs={m.runs} of={m.mastery_runs} mastered={m.mastered} fight={!!m.boss} />
           <p className="text-xs text-shade-ash">
-            {m.xp > 0 && <span className="text-sky-300">+{m.xp} XP · </span>}
+            {m.xp > 0 && <span className="text-sky-300">+{m.xp.toLocaleString()} XP · </span>}
             <span className="text-amber-200">{m.currency_min.toLocaleString()}–{m.currency_max.toLocaleString()} currency</span>
           </p>
         </div>

@@ -4,18 +4,21 @@ import { apiClient } from "../lib/api";
 import { useActiveCharacter } from "../lib/ActiveCharacterContext";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { EnergyMeter } from "../components/EnergyMeter";
-import { chapterLabel, type StoryChapter, type StoryCharacter } from "../lib/story";
+import { StorySidePicker } from "../components/StorySidePicker";
+import { chapterLabel, partLabel, sideName, type StoryChapter, type StoryCharacter, type StoryPart } from "../lib/story";
+
+type StoryData = { character: StoryCharacter; parts: StoryPart[]; chapters: StoryChapter[] };
 
 /** Story mode: the chapters of Shadow & Light, and how far this character has got. */
 export default function StoryPage() {
   const { activeCharacter, activeId, loading: loadingCharacter } = useActiveCharacter();
-  const [data, setData] = useState<{ character: StoryCharacter; chapters: StoryChapter[] } | null>(null);
+  const [data, setData] = useState<StoryData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!activeId) return;
     try {
-      const r = await apiClient.get<{ data: { character: StoryCharacter; chapters: StoryChapter[] } }>(
+      const r = await apiClient.get<{ data: StoryData }>(
         `/game/story?character_id=${encodeURIComponent(activeId)}`,
       );
       setData(r.data);
@@ -32,7 +35,9 @@ export default function StoryPage() {
   }
 
   // The one to play next: the first chapter that's open and not finished.
-  const current = data?.chapters.find((ch) => !ch.locked && !ch.completed)?.chapter_number;
+  const current = data?.chapters.find((ch) => !ch.locked && !ch.completed);
+  const here = data?.parts.find((p) => p.part === (current?.part ?? data.chapters[data.chapters.length - 1]?.part));
+  const you = here && (here.plays ?? data?.character.side);
   const mastered = data?.chapters.filter((ch) => ch.completed).length ?? 0;
 
   return (
@@ -43,7 +48,9 @@ export default function StoryPage() {
         <div>
           <h1 className="text-3xl font-bold neon-text">Shadow &amp; Light</h1>
           <p className="text-shade-red-300 text-sm mt-1">
-            Part One. You are Mercy{data?.character.gamertag ? `, with ${data.character.gamertag}'s strength.` : "."}
+            {here && partLabel(here.part)}{here && ". "}
+            {you && <>You are {sideName(you)}{data?.character.gamertag ? `, with ${data.character.gamertag}'s strength.` : "."}</>}
+            {here && !you && "Levi or Mercy: you choose."}
           </p>
         </div>
         {data && <EnergyMeter energy={data.character.energy} onTick={load} />}
@@ -56,18 +63,50 @@ export default function StoryPage() {
         <>
           <p className="text-sm text-shade-ash">
             Every scene is a mission. Missions spend energy and pay XP and currency; master all of them to finish a chapter and
-            learn one of Mercy's powers. {mastered} of {data.chapters.length} chapters finished.
+            learn a power. At level 100 the whole story is open. {mastered} of {data.chapters.length} chapters finished.
           </p>
-          <ol className="space-y-3">
-            {data.chapters.map((ch) => (
-              <li key={ch.chapter_number}>
-                <ChapterCard chapter={ch} current={ch.chapter_number === current} />
-              </li>
-            ))}
-          </ol>
+          {data.parts.map((part) => (
+            <PartSection
+              key={part.part} part={part} character={data.character} current={current?.chapter_number} startOpen={part.part === here?.part}
+              chapters={data.chapters.filter((ch) => ch.part === part.part)} onSide={load}
+            />
+          ))}
         </>
       )}
     </div>
+  );
+}
+
+/** One part of the book. The one you're in starts open; the others fold away. */
+function PartSection({ part, chapters, character, current, startOpen, onSide }: {
+  part: StoryPart; chapters: StoryChapter[]; character: StoryCharacter; current?: number; startOpen: boolean; onSide: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const done = chapters.filter((ch) => ch.completed).length;
+  const choosing = part.plays === null;
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group space-y-3">
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-3 py-3 border-b border-fuchsia-800/50 hover:border-fuchsia-500/70 focus-visible:outline-2 focus-visible:outline-fuchsia-400 rounded-sm">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-shade-red-100">
+            <span className="block text-xs text-fuchsia-300 font-normal tracking-widest uppercase">{partLabel(part.part)}</span>
+            {part.title}
+          </h2>
+          <p className="text-xs text-shade-ash mt-0.5">
+            {choosing ? "You are Levi or Mercy" : `You are ${sideName(part.plays!)}`} · {done} of {chapters.length} finished
+          </p>
+        </div>
+        <span aria-hidden="true" className="text-fuchsia-300 transition-transform group-open:rotate-90">▶</span>
+      </summary>
+      {choosing && chapters.some((ch) => !ch.locked) && <StorySidePicker characterId={character.id} side={character.side} onChange={onSide} />}
+      <ol className="space-y-3">
+        {chapters.map((ch) => (
+          <li key={ch.chapter_number}>
+            <ChapterCard chapter={ch} current={ch.chapter_number === current} />
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 
@@ -76,12 +115,12 @@ function ChapterCard({ chapter: ch, current }: { chapter: StoryChapter; current:
   const body = (
     <>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="font-bold text-lg text-shade-red-100 min-w-0">
+        <h3 className="font-bold text-lg text-shade-red-100 min-w-0">
           {ch.chapter_number > 0 && (
             <span className="block sm:inline text-xs text-fuchsia-300 sm:mr-2 font-normal tracking-widest uppercase">{chapterLabel(ch.chapter_number)}</span>
           )}
           {ch.title}
-        </h2>
+        </h3>
         <span className={`text-xs whitespace-nowrap font-bold ${ch.completed ? "text-emerald-300" : ch.locked ? "text-shade-ash font-normal" : "text-fuchsia-300"}`}>
           {ch.completed ? "Finished ✓" : ch.locked ? `🔒 ${ch.locked}` : current ? (ch.missions_mastered ? "Continue →" : "Play →") : "Open →"}
         </span>

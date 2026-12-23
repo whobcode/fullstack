@@ -1,14 +1,15 @@
 /**
- * Story mode: Shadow & Light, played as Mercy.
+ * Story mode: Shadow & Light. Part One is played as Mercy and Part Two as Levi. In Part
+ * Three the player picks one of them, and every scene is told from that side.
  *
  * Every scene of the book is a mission. A mission spends energy and pays XP and
  * currency; run it `mastery_runs` times and it is mastered. Some are fights, mastered
- * by a single win. Mastering every mission in a chapter teaches the character one of
- * Mercy's powers and opens the next chapter. Progress is per character, and fights
- * use that character's own stats.
+ * by a single win. Mastering every mission in a chapter teaches the character a power
+ * and opens the next chapter. Progress is per character, and fights use that
+ * character's own stats.
  *
- * The chapters, missions, bosses and rewards are data (migration 0039). The rules
- * are here.
+ * The chapters, missions, bosses and rewards are data (migrations 0039 and 0040). The
+ * rules are here.
  */
 import { HP_PER_POINT } from './stat-points';
 import { statGainFromPoints } from './abilities';
@@ -19,8 +20,20 @@ import { checkForLevelUp, getTotalStatPointsForLevel, getXpForLevel } from './le
 import { applyResourceRegeneration } from './regen';
 import { resolveBattle, type BattleResult, type CharacterBattleStats } from './storm8-battle-engine';
 
-/** Where a level-1 character who only ever plays the story finishes Part One. */
-export const PART_ONE_END_LEVEL = 64;
+/** From this level the whole story is open: no gate is higher, and no chapter waits for the one before. */
+export const STORY_OPEN_LEVEL = 100;
+
+/** Who a character can be in Part Three. */
+export const STORY_SIDES = ['levi', 'mercy'] as const;
+export type StorySide = (typeof STORY_SIDES)[number];
+export const isStorySide = (v: unknown): v is StorySide => (STORY_SIDES as readonly unknown[]).includes(v);
+
+/** The book's three parts. `plays` is null where the player chooses. */
+export const STORY_PARTS: { part: number; title: string; plays: StorySide | null }[] = [
+  { part: 1, title: 'Mercy, Lord Mercy', plays: 'mercy' },
+  { part: 2, title: 'Levi, the Hero', plays: 'levi' },
+  { part: 3, title: 'Love & Hate', plays: null },
+];
 
 /** Energy comes back one point at a time, this often (see core/regen.ts). */
 const ENERGY_REGEN_MINUTES = 5;
@@ -28,15 +41,19 @@ const ENERGY_REGEN_MINUTES = 5;
 export type StoryChapter = {
   id: string;
   chapter_number: number;
+  part: number;
   title: string;
   description: string | null;
   unlock_level: number;
   library_url: string | null;
+  /** What finishing it teaches this character. Once it's finished, what it did teach. */
   ability_id: string | null;
   ability_name: string | null;
   ability_description: string | null;
   ability_attack: number;
   ability_defense: number;
+  /** 1 if Levi and Mercy learn different things here. */
+  by_side: number;
   completed: number; // by this character
 };
 
@@ -51,6 +68,7 @@ export type StoryMission = {
   currency_reward_max: number;
   mastery_runs: number;
   boss_json: string | null;
+  mercy_json: string | null;
   runs: number; // by this character
 };
 
@@ -77,18 +95,34 @@ export class StoryError extends Error {
 // XP
 //
 // The story is a fixed XP budget, not a farm. A chapter is worth exactly the XP
-// between its own unlock level and the next chapter's, so the gates and the rewards
-// cannot drift apart: finishing one chapter is what reaches the next. XP is paid only
-// on the way to mastery. After that a mission still pays currency.
+// between the level it starts at and the level the next one does, so the gates and the
+// rewards cannot drift apart: finishing one chapter is what reaches the next. XP is paid
+// only on the way to mastery. After that a mission still pays currency.
 // ---------------------------------------------------------------------------
 
-/** XP for mastering everything in a chapter. The last chapter pays up to PART_ONE_END_LEVEL. */
-export function chapterXpBudget(chapters: Pick<StoryChapter, 'chapter_number' | 'unlock_level'>[], chapterNumber: number): number {
-  const ordered = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
-  const i = ordered.findIndex((ch) => ch.chapter_number === chapterNumber);
+type ChapterGate = Pick<StoryChapter, 'chapter_number' | 'unlock_level'>;
+
+/**
+ * The level a story-only character is at when each chapter starts, in order. That is its
+ * gate, and where several chapters share a gate (Part Three, all at 100) each is one
+ * level on from the last. The final entry is where the story leaves them: the last
+ * chapter is worth one level.
+ */
+export function chapterStartLevels(chapters: ChapterGate[]): number[] {
+  const levels: number[] = [];
+  for (const ch of [...chapters].sort((a, b) => a.chapter_number - b.chapter_number)) {
+    levels.push(Math.max(ch.unlock_level, levels.length ? levels[levels.length - 1] + 1 : 0));
+  }
+  if (levels.length) levels.push(levels[levels.length - 1] + 1);
+  return levels;
+}
+
+/** XP for mastering everything in a chapter. */
+export function chapterXpBudget(chapters: ChapterGate[], chapterNumber: number): number {
+  const i = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number).findIndex((ch) => ch.chapter_number === chapterNumber);
   if (i < 0) return 0;
-  const end = ordered[i + 1]?.unlock_level ?? PART_ONE_END_LEVEL;
-  return Math.max(0, getXpForLevel(end) - getXpForLevel(ordered[i].unlock_level));
+  const levels = chapterStartLevels(chapters);
+  return getXpForLevel(levels[i + 1]) - getXpForLevel(levels[i]);
 }
 
 type XpMission = Pick<StoryMission, 'energy_cost' | 'mastery_runs'>;
@@ -110,11 +144,12 @@ export function xpRemainder(chapterMissions: XpMission[], budget: number): numbe
 
 export const isMastered = (m: Pick<StoryMission, 'runs' | 'mastery_runs'>): boolean => m.runs >= m.mastery_runs;
 
-/** Why a chapter is closed to this character, or null if it is open. */
+/** Why a chapter is closed to this character, or null if it is open. At STORY_OPEN_LEVEL they all are. */
 export function chapterLock(chapters: StoryChapter[], chapterNumber: number, level: number): string | null {
   const ordered = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
   const i = ordered.findIndex((ch) => ch.chapter_number === chapterNumber);
   if (i < 0) return 'No such chapter.';
+  if (level >= STORY_OPEN_LEVEL) return null;
   const prev = ordered[i - 1];
   if (prev && !prev.completed) return `Finish ${prev.title} first`;
   if (level < ordered[i].unlock_level) return `Opens at level ${ordered[i].unlock_level}`;
@@ -125,6 +160,39 @@ export function chapterLock(chapters: StoryChapter[], chapterNumber: number, lev
 export function missionOpen(chapterMissions: StoryMission[], mission: StoryMission): boolean {
   const prev = chapterMissions.filter((m) => m.scene_number < mission.scene_number).sort((a, b) => b.scene_number - a.scene_number)[0];
   return !prev || prev.runs > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Levi or Mercy
+//
+// A scene in Part Three is told twice. The mission is Levi's telling and mercy_json holds
+// Mercy's. Only the words differ: cost, rewards and the strength of a fight are the same,
+// and so is what happens, because it's what happens in the book.
+// ---------------------------------------------------------------------------
+
+/** Whether a scene waits on the player choosing who they are. */
+export const needsSide = (m: Pick<StoryMission, 'mercy_json'>, side: StorySide | null): boolean => m.mercy_json !== null && side === null;
+
+/** The mission as this side has it. */
+export function missionAs(mission: StoryMission, side: StorySide | null): StoryMission {
+  if (side !== 'mercy' || !mission.mercy_json) return mission;
+  const { boss, ...telling } = JSON.parse(mission.mercy_json) as Pick<StoryMission, 'name' | 'description'> & { boss?: Pick<Boss, 'name' | 'win' | 'lose'> };
+  const fight = parseBoss(mission.boss_json);
+  return { ...mission, ...telling, boss_json: fight ? JSON.stringify({ ...fight, ...boss }) : null };
+}
+
+/** Choose, or change your mind. Open to a character as soon as Part Three is. */
+export async function chooseSide(db: D1Database, characterId: string, side: unknown): Promise<StorySide> {
+  if (!isStorySide(side)) throw new StoryError('Choose Levi or Mercy.');
+  const { character, chapters } = await loadStory(db, characterId);
+  if (!character) throw new StoryError('Character not found', 404);
+  const choosing = STORY_PARTS.filter((p) => p.plays === null).map((p) => p.part);
+  const first = chapters.find((ch) => choosing.includes(ch.part));
+  if (!first) throw new StoryError('No such chapter.', 404);
+  const lock = chapterLock(chapters, first.chapter_number, character.level);
+  if (lock) throw new StoryError(`Part Three isn't open yet. ${lock}.`);
+  await db.prepare('UPDATE characters SET story_side = ? WHERE id = ?').bind(side, characterId).run();
+  return side;
 }
 
 // ---------------------------------------------------------------------------
@@ -189,29 +257,38 @@ export type StoryCharacter = {
   current_health: number;
   max_health: number;
   last_energy_regen: string | null;
+  story_side: StorySide | null;
 };
 
 /** Everything about the story as one character has it. Regenerate the character first. */
 export async function loadStory(db: D1Database, characterId: string) {
   const [character, chapters, missions] = await db.batch([
     db.prepare(`
-      SELECT id, gamertag, level, xp, current_energy, max_energy, current_health, max_health, last_energy_regen
+      SELECT id, gamertag, level, xp, current_energy, max_energy, current_health, max_health, last_energy_regen, story_side
       FROM characters WHERE id = ?
     `).bind(characterId),
     db.prepare(`
-      SELECT sc.id, sc.chapter_number, sc.title, sc.description, sc.unlock_level, sc.library_url, sc.ability_id,
+      SELECT sc.id, sc.chapter_number, sc.part, sc.title, sc.description, sc.unlock_level, sc.library_url, a.id AS ability_id,
              a.name AS ability_name, a.description AS ability_description,
              COALESCE(a.attack_value, 0) AS ability_attack, COALESCE(a.defense_value, 0) AS ability_defense,
+             sc.mercy_ability_id IS NOT NULL AS by_side,
              COALESCE(sp.completed, 0) AS completed
       FROM story_chapters sc
-      LEFT JOIN abilities a ON a.id = sc.ability_id
-      LEFT JOIN character_story_progress sp ON sp.chapter_id = sc.id AND sp.character_id = ?
+      JOIN characters c ON c.id = ?
+      LEFT JOIN character_story_progress sp ON sp.chapter_id = sc.id AND sp.character_id = c.id
+      -- A finished chapter shows the power it taught, whichever side the player is on now.
+      LEFT JOIN character_abilities held ON held.character_id = c.id AND held.ability_id = sc.mercy_ability_id
+      LEFT JOIN abilities a ON a.id = CASE
+        WHEN sc.mercy_ability_id IS NULL THEN sc.ability_id
+        WHEN sp.completed THEN COALESCE(held.ability_id, sc.ability_id)
+        WHEN c.story_side = 'mercy' THEN sc.mercy_ability_id
+        ELSE sc.ability_id END
       WHERE sc.is_available = TRUE
       ORDER BY sc.chapter_number
     `).bind(characterId),
     db.prepare(`
       SELECT m.id, m.chapter_number, m.scene_number, m.name, m.description, m.energy_cost,
-             m.currency_reward_min, m.currency_reward_max, m.mastery_runs, m.boss_json,
+             m.currency_reward_min, m.currency_reward_max, m.mastery_runs, m.boss_json, m.mercy_json,
              COALESCE(mc.completion_count, 0) AS runs
       FROM missions m
       LEFT JOIN mission_completions mc ON mc.mission_id = m.id AND mc.character_id = ?
@@ -219,10 +296,11 @@ export async function loadStory(db: D1Database, characterId: string) {
       ORDER BY m.chapter_number, m.scene_number
     `).bind(characterId),
   ]);
+  const me = (character.results[0] as StoryCharacter | undefined) ?? null;
   return {
-    character: (character.results[0] as StoryCharacter | undefined) ?? null,
+    character: me,
     chapters: chapters.results as StoryChapter[],
-    missions: missions.results as StoryMission[],
+    missions: (missions.results as StoryMission[]).map((m) => missionAs(m, me?.story_side ?? null)),
   };
 }
 
@@ -285,6 +363,7 @@ export async function playMission(db: D1Database, characterId: string, missionId
     const siblings = missions.filter((m) => m.chapter_number === mission.chapter_number);
     const lock = chapterLock(chapters, chapter.chapter_number, character.level);
     if (lock) throw new StoryError(`${chapter.title} isn't open yet. ${lock}.`);
+    if (needsSide(mission, character.story_side)) throw new StoryError('Choose who you are first: Levi or Mercy.');
     if (!missionOpen(siblings, mission)) throw new StoryError('Play the scene before this one first.');
     if (character.current_energy < mission.energy_cost) {
       throw new StoryError(`That takes ${mission.energy_cost} energy and you have ${character.current_energy}.`);
