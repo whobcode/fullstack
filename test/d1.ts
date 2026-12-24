@@ -13,7 +13,8 @@ class Statement {
   }
   runSync() {
     const results = this.db.prepare(this.sql).all(...this.args).map((r) => ({ ...r }));
-    return { results, success: true, meta: {} };
+    const { changes } = this.db.prepare("SELECT changes() AS changes").get() as { changes: number };
+    return { results, success: true, meta: { changes: Number(changes) } };
   }
   async all() { return this.runSync(); }
   async run() { return this.runSync(); }

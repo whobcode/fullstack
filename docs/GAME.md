@@ -274,6 +274,9 @@ existing characters, scoring each candidate both attacking and defending.
 The scheduled (cron) job (`workers/src/core/cron.ts`, every 15 min) does three
 things:
 1. **Offline XP** for real players (bots excluded, so they hold their seeded level).
+   Pays `XP_RATE_PER_HOUR` in full, up to `DAILY_XP_CAP` (`core/offline-xp.ts`). It also
+   trims `offline_xp_ledger` to the last 48 hours, because reading it is what this
+   depends on and every player adds a row each time.
 2. **Resource regen** for everyone.
 3. **`runBotAttacks`** (`workers/src/core/bots.ts`): a batch of bots attack a
    random living target **at their level or higher** (punching up/sideways,
