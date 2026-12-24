@@ -1,19 +1,10 @@
 import type { Bindings } from "../bindings";
-import { checkForLevelUp } from "./leveling";
 import { applyResourceRegeneration } from "./regen";
 import { runBotAttacks, runBotHitlistClaims, runBotBounties } from "./bots";
 import { syncHuesMembers } from "./hues-sync";
 import { cullBotsForNewMembers } from "./bot-culls";
 import { runAutopilot } from "./autopilot";
-
-interface CharacterWithLedger {
-    id: string;
-    xp: number;
-    level: number;
-    created_at: string;
-    last_updated: string | null;
-    is_bot: number;
-}
+import { awardOfflineXp, trimOfflineXpLedger } from "./offline-xp";
 
 export async function handleScheduled(env: Bindings) {
     // First and on its own, so new 8hues members get their account (and
@@ -41,82 +32,36 @@ export async function handleScheduled(env: Bindings) {
         console.error('Autopilot error:', e);
     }
 
-    console.log('Cron job started: Awarding offline XP');
     const db = env.DB;
     const now = new Date();
 
+    // Each step below stands alone: one failing must not stop the rest.
     try {
-        // This query finds all characters and the timestamp of their last XP award.
-        const charactersToUpdate = await db.prepare(`
-            SELECT c.id, c.xp, c.level, c.created_at, u.is_bot, MAX(l.to_ts) as last_updated
-            FROM characters c
-            JOIN users u ON u.id = c.user_id
-            LEFT JOIN offline_xp_ledger l ON c.id = l.character_id
-            GROUP BY c.id
-        `).all<CharacterWithLedger>();
+        const trimmed = await trimOfflineXpLedger(db, now);
+        if (trimmed) console.log(`Offline XP: trimmed ${trimmed} old ledger rows`);
+    } catch (e) {
+        console.error('Offline XP trim error:', e);
+    }
 
-        if (!charactersToUpdate.results) {
-            console.log('No characters to update.');
-            return;
-        }
+    try {
+        const paid = await awardOfflineXp(db, now, parseInt(env.XP_RATE_PER_HOUR, 10), parseInt(env.DAILY_XP_CAP, 10));
+        console.log(`Offline XP: paid ${paid} characters`);
+    } catch (e) {
+        console.error('Offline XP error:', e);
+    }
 
-        const xpRatePerHour = parseInt(env.XP_RATE_PER_HOUR, 10);
-        const dailyCap = parseInt(env.DAILY_XP_CAP, 10);
+    // Tick health/stamina/energy regeneration for every character so it
+    // advances even while players are offline.
+    try {
+        const { results } = await db.prepare('SELECT id FROM characters').all<{ id: string }>();
+        for (const { id } of results) await applyResourceRegeneration(db, id);
+        console.log(`Cron job: regenerated ${results.length} characters`);
+    } catch (e) {
+        console.error('Regeneration error:', e);
+    }
 
-        for (const char of charactersToUpdate.results) {
-            // Bots stay at their seeded level (no offline XP), but still regen below.
-            if (char.is_bot) continue;
-
-            const lastUpdated = char.last_updated ? new Date(char.last_updated) : new Date(char.created_at);
-            const hoursPassed = Math.min((now.getTime() - lastUpdated.getTime()) / (1000 * 60 * 60), 24);
-
-            if (hoursPassed <= 0) continue;
-
-            const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-            const xpEarnedTodayResult = await db.prepare(
-                'SELECT SUM(xp_awarded) as total FROM offline_xp_ledger WHERE character_id = ? AND created_at > ?'
-            ).bind(char.id, twentyFourHoursAgo).first<{total: number | null}>();
-
-            const xpEarnedToday = xpEarnedTodayResult?.total || 0;
-
-            if (xpEarnedToday >= dailyCap) {
-                continue; // Already at or over the daily cap
-            }
-
-            const potentialXp = Math.floor(hoursPassed * xpRatePerHour);
-            const xpToAward = Math.min(potentialXp, dailyCap - xpEarnedToday);
-
-            if (xpToAward > 0) {
-                console.log(`Awarding ${xpToAward} XP to character ${char.id}`);
-                const statements = [
-                    db.prepare('UPDATE characters SET xp = xp + ? WHERE id = ?').bind(xpToAward, char.id),
-                    db.prepare('INSERT INTO offline_xp_ledger (character_id, from_ts, to_ts, xp_awarded) VALUES (?, ?, ?, ?)')
-                        .bind(char.id, lastUpdated.toISOString(), now.toISOString(), xpToAward)
-                ];
-
-                // Check for level up
-                const newTotalXp = char.xp + xpToAward;
-                const levelUpResult = checkForLevelUp(char.level, newTotalXp);
-                if (levelUpResult) {
-                    console.log(`Character ${char.id} leveled up to ${levelUpResult.newLevel}!`);
-                    statements.push(
-                        db.prepare('UPDATE characters SET level = ?, unspent_stat_points = unspent_stat_points + ? WHERE id = ?')
-                            .bind(levelUpResult.newLevel, levelUpResult.pointsGained, char.id)
-                    );
-                }
-
-                await db.batch(statements);
-            }
-        }
-
-        // Tick health/stamina/energy regeneration for every character so it
-        // advances even while players are offline.
-        console.log('Cron job: regenerating resources');
-        for (const char of charactersToUpdate.results) {
-            await applyResourceRegeneration(db, char.id);
-        }
-
-        // Keep the world alive: bots attack on their own each tick.
+    // Keep the world alive: bots attack on their own each tick.
+    try {
         console.log('Cron job: running bot attacks');
         await runBotAttacks(env);
         // Bots work the hitlist too: they hunt open bounties and put new ones up
@@ -124,6 +69,6 @@ export async function handleScheduled(env: Bindings) {
         await runBotHitlistClaims(env);
         await runBotBounties(env);
     } catch (e) {
-        console.error('Cron job error:', e);
+        console.error('Bot activity error:', e);
     }
 }
