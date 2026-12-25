@@ -1,12 +1,32 @@
-# Current task: Story Mode, the whole book
+# Where things stand
 
-_Last updated 2026-12-23. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
+_Last updated 2026-12-25. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
 
-## Where it stands
+## Story Mode: the whole book is live
 
-- **Part One is live** (PR #55, migration `0039`).
-- **Parts Two and Three are built** in PR #56 (migration `0040_story_parts_two_three.sql`), waiting on the owner to try them and merge. 24 chapters, 145 missions, 24 fights, and 24 powers a character can learn (31 exist, because seven chapters teach Levi and Mercy different ones).
-- Played through over HTTP on a local copy: level 1 to 112 as Levi, and Part Three again as Mercy. Nobody has confirmed a signed-in run on production, of any part.
+- **Part One:** PR #55, migration `0039`, live 2026-12-22.
+- **Parts Two and Three:** PR #56, migration `0040_story_parts_two_three.sql`, live 2026-12-23 19:37 UTC. 24 chapters, 145 missions, 24 fights, and 24 powers a character can learn (31 exist, because seven chapters teach Levi and Mercy different ones).
+- In all: 37 chapters, 202 missions, 32 fights.
+- Checked on the live site after the merge: chapter, mission and power counts in the database, the pages, signed-out API refusals, and all the library links.
+- **It works signed in on production.** The first missions were played there on 2026-12-24. Only the start of Part One has been played live; the rest was played through on a local copy: level 1 to 112 as Levi, and Part Three again as Mercy.
+- Next: whatever the owner wants changed after playing it. The powers, the end level of 112 and the currency rate were not their choices, so expect notes on those.
+
+## Signing in, and forgotten passwords
+
+- The social side is a different app now: `whobcode/cftwit`, serving hwmnbn.me. This repo serves only the game, at shade.hwmnbn.me. The social pages and routes still in this repo are left over.
+- **One account covers both.** `users.id` is the same on each side. The game has no login form: `/login`, `/register`, `/forgot-password` and `/settings` redirect to hwmnbn.me, which signs people in and hands them back to the game.
+- **Recovery is https://hwmnbn.me/forgot.** It emails a one-time link, good for an hour, that lets the person choose a new password and signs them in. Since 2026-12-24 (cftwit PR #1) that also sets the password here and signs them out of the game everywhere, the way changing it in Settings does.
+- **The ids have to match, or the game refuses people** ("Couldn't get you into .shade just now"). cftwit's `createGameHandoff` inserts into this database's `auth_handoffs`, whose foreign key needs the `users` row. Both sites import 8hues members on their own, and both must use the 8hues id: `core/hues-sync.ts` here, `src/sync.ts` there (cftwit PR #2). On 2026-12-24 every social account had a matching game account.
+- Two accounts can belong to one person. Ask which one they play before linking anything by email.
+- cftwit has no automatic deploy: it goes live with `npm run deploy`, and its migrations are applied by hand. **Its migration `0006` had not been run on the live database as of 2026-12-25**, so `/api/provision` (other apps signing people in) doesn't work there yet.
+- The reset form and `/api/auth/password-reset/*` here are from before that. Nothing links to them.
+
+## The 15-minute job
+
+- Fixed in PR #58, live 2026-12-24 23:32 UTC. `offline_xp_ledger` had grown to 750,000 rows with nothing trimming it, and reading it made about three runs in four fail. The job now keeps 48 hours of it (`core/offline-xp.ts`).
+- A healthy run logs `Offline XP: paid N characters`, `regenerated N characters` and `running bot attacks`, and takes about 50 seconds.
+- When one query is slow enough to reset D1, whatever the job does next fails too, so separate `try` blocks alone don't protect the later steps. The log also drops D1's message from an error object: log `String(e)` when you need it.
+- Anything that adds rows on every tick needs something that removes them.
 
 ## What the owner decided (2026-12-23)
 
@@ -19,7 +39,7 @@ How that was read:
 - **Part Three pays one level a chapter**, ending at 112. The owner didn't set that number.
 - **Same pace** is the same energy per scene (about 23), so Parts Two and Three are 3,375 energy, about 12 days of regeneration.
 - **Currency** climbs more slowly than in Part One: `energy × (205 + 5 × (chapter − 12))`, ±15%. Part One's formula would have paid for a full set of store abilities.
-- **Powers** are a first draft the owner may want changed: 200 points each in Part Two, 250 in Part Three. All 36 a character can hold come to 7,550, under four maxed store slots of twelve.
+- **Powers** are a first draft the owner said they may want changed: 200 points each in Part Two, 250 in Part Three. All 36 a character can hold come to 7,550, under four maxed store slots of twelve.
 
 ## Canon, and the places the game goes past it
 
@@ -42,7 +62,7 @@ How that was read:
 - **Bosses are sized from the powers taught before them**, so changing a power's points changes every later fight. A chapter's Levi and Mercy powers must be worth the same total. Re-tune `atk` in `boss_json` by simulation: with points split evenly between health, attack and defense, every class and element should win about 85% of the time or better, with no store gear. `test/story.test.ts` enforces 75%.
 - **A story fight never writes health back.** A character at 0 can't be attacked, so it would be a way to hide from PvP.
 - **Story abilities cost 0**, so the purchase and sell endpoints must keep refusing `kind = 'story'`.
-- Never edit a migration that has been applied. Once `0040` is live, text and balance changes need a new one.
+- Never edit a migration that has been applied. `0039` and `0040` are live, so text and balance changes need a new one (`0041`).
 
 ## Working on it
 
