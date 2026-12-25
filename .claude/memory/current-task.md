@@ -1,6 +1,6 @@
 # Where things stand
 
-_Last updated 2026-12-24. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
+_Last updated 2026-12-25. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
 
 ## Story Mode: the whole book is live
 
@@ -8,15 +8,25 @@ _Last updated 2026-12-24. The rules of Story Mode are documented in `docs/GAME.m
 - **Parts Two and Three:** PR #56, migration `0040_story_parts_two_three.sql`, live 2026-12-23 19:37 UTC. 24 chapters, 145 missions, 24 fights, and 24 powers a character can learn (31 exist, because seven chapters teach Levi and Mercy different ones).
 - In all: 37 chapters, 202 missions, 32 fights.
 - Checked on the live site after the merge: chapter, mission and power counts in the database, the pages, signed-out API refusals, and all the library links.
-- **Not checked: a signed-in run on production, of any part.** As of 2026-12-24 nobody had played a mission there. It was played through on a local copy only: level 1 to 112 as Levi, and Part Three again as Mercy.
+- **It works signed in on production.** The first missions were played there on 2026-12-24. Only the start of Part One has been played live; the rest was played through on a local copy: level 1 to 112 as Levi, and Part Three again as Mercy.
 - Next: whatever the owner wants changed after playing it. The powers, the end level of 112 and the currency rate were not their choices, so expect notes on those.
 
 ## Signing in, and forgotten passwords
 
 - The social side is a different app now: `whobcode/cftwit`, serving hwmnbn.me. This repo serves only the game, at shade.hwmnbn.me. The social pages and routes still in this repo are left over.
 - **One account covers both.** `users.id` is the same on each side. The game has no login form: `/login`, `/register`, `/forgot-password` and `/settings` redirect to hwmnbn.me, which signs people in and hands them back to the game.
-- **Recovery is https://hwmnbn.me/forgot.** It emails a one-time link, good for an hour, that lets the person choose a new password and signs them in. The code is in cftwit (`src/index.ts`, `src/mail.ts`).
+- **Recovery is https://hwmnbn.me/forgot.** It emails a one-time link, good for an hour, that lets the person choose a new password and signs them in. Since 2026-12-24 (cftwit PR #1) that also sets the password here and signs them out of the game everywhere, the way changing it in Settings does.
+- **The ids have to match, or the game refuses people** ("Couldn't get you into .shade just now"). cftwit's `createGameHandoff` inserts into this database's `auth_handoffs`, whose foreign key needs the `users` row. Both sites import 8hues members on their own, and both must use the 8hues id: `core/hues-sync.ts` here, `src/sync.ts` there (cftwit PR #2). On 2026-12-24 every social account had a matching game account.
+- Two accounts can belong to one person. Ask which one they play before linking anything by email.
+- cftwit has no automatic deploy: it goes live with `npm run deploy`, and its migrations are applied by hand. **Its migration `0006` had not been run on the live database as of 2026-12-25**, so `/api/provision` (other apps signing people in) doesn't work there yet.
 - The reset form and `/api/auth/password-reset/*` here are from before that. Nothing links to them.
+
+## The 15-minute job
+
+- Fixed in PR #58, live 2026-12-24 23:32 UTC. `offline_xp_ledger` had grown to 750,000 rows with nothing trimming it, and reading it made about three runs in four fail. The job now keeps 48 hours of it (`core/offline-xp.ts`).
+- A healthy run logs `Offline XP: paid N characters`, `regenerated N characters` and `running bot attacks`, and takes about 50 seconds.
+- When one query is slow enough to reset D1, whatever the job does next fails too, so separate `try` blocks alone don't protect the later steps. The log also drops D1's message from an error object: log `String(e)` when you need it.
+- Anything that adds rows on every tick needs something that removes them.
 
 ## What the owner decided (2026-12-23)
 
