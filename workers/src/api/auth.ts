@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { setCookie } from 'hono/cookie';
 import type { Bindings } from '../bindings';
@@ -12,8 +12,15 @@ import { sendSms, isSmsConfigured } from '../lib/sms';
 import { hashPassword, verifyPassword } from '../lib/auth';
 import { createSession } from '../lib/session';
 import { rollInitialCharacter, sanitizeGamertag } from '../core/classes';
+import { signUp } from '../core/signup';
 
 const auth = new Hono<{ Bindings: Bindings }>();
+
+/** Send back a form's first problem as a sentence, where the page looks for one. */
+const firstProblem = (result: { success: boolean; error?: { issues: readonly { message: string; path: PropertyKey[] }[] } }, c: Context) => {
+  const issue = result.success ? undefined : result.error?.issues[0];
+  if (issue) return c.json({ error: issue.message, field: issue.path[0] }, 400);
+};
 
 // Build the INSERT for a brand-new, immediately-playable character (gamertag + class + base stats).
 export async function buildInitialCharacter(db: D1Database, characterId: string, userId: string, seedUsername: string, founder: boolean) {
@@ -40,45 +47,25 @@ async function generateUniqueGamertag(db: D1Database, base: string): Promise<str
 }
 
 
-auth.post('/register', zValidator('json', registerSchema), async (c) => {
-  const { email, username, password } = c.req.valid('json');
-  const db = c.env.DB;
+// These are open to anyone, and each one costs something: an account and a character,
+// a password hash, or an email sent. Counted per address across all of them.
+const authLimiter: MiddlewareHandler<{ Bindings: Bindings }> = async (c, next) => {
+  const { success } = (await c.env.AUTH_LIMITER?.limit({ key: c.req.header('cf-connecting-ip') ?? 'unknown' })) ?? { success: true };
+  if (!success) return c.json({ error: 'Too many tries. Wait a minute, then try again.' }, 429);
+  await next();
+};
+for (const path of ['/register', '/login', '/magic-link/request', '/password-reset/request']) auth.use(path, authLimiter);
 
+auth.post('/register', zValidator('json', registerSchema, firstProblem), async (c) => {
   try {
-    // Check if user already exists
-    const existingUser = await db
-      .prepare('SELECT id FROM users WHERE email = ? OR username = ?')
-      .bind(email, username)
-      .first();
-
-    if (existingUser) {
-      return c.json({ error: 'Email or username already in use' }, 409);
-    }
-
-    // Hash password
-    const passwordHash = await hashPassword(password);
-    const userId = crypto.randomUUID();
-    const characterId = crypto.randomUUID();
-
-    // Use a transaction to ensure all or nothing
-    const characterStmt = await buildInitialCharacter(db, characterId, userId, username, SPECIAL_USERNAMES.includes(username.toLowerCase()));
-    const batch = [
-      db.prepare(
-        'INSERT INTO users (id, email, username, password_hash) VALUES (?, ?, ?, ?)'
-      ).bind(userId, email, username, passwordHash),
-      characterStmt,
-      db.prepare(
-        'INSERT INTO trophies (character_id) VALUES (?)'
-      ).bind(characterId),
-    ];
-
-    await db.batch(batch);
+    const result = await signUp(c.env, c.req.valid('json'));
+    if (!result.ok) return c.json({ error: result.error, field: result.field }, 409);
 
     // Check and grant special account status if applicable
-    await checkAndGrantSpecialAccount(db, userId, username);
+    await checkAndGrantSpecialAccount(c.env.DB, result.userId, c.req.valid('json').username);
 
     // Create session
-    const sessionToken = await createSession(db, userId);
+    const sessionToken = await createSession(c.env.DB, result.userId);
     setCookie(c, 'session_token', sessionToken, {
       httpOnly: true,
       secure: c.req.url.startsWith('https://'),
@@ -94,20 +81,19 @@ auth.post('/register', zValidator('json', registerSchema), async (c) => {
   }
 });
 
-auth.post('/login', zValidator('json', loginSchema), async (c) => {
+auth.post('/login', zValidator('json', loginSchema, firstProblem), async (c) => {
     const { email: identifier, password } = c.req.valid('json');
     const db = c.env.DB;
 
     try {
-        // The identifier is an email address or a phone number. Anything with
-        // an "@" is treated as an email; everything else is normalized to E.164
-        // and matched against the phone column.
+        // The identifier is an email address, a phone number or a username.
+        // Anything with an "@" is an email; anything that normalizes to E.164 is
+        // matched against the phone column; the rest is a username.
         const isEmail = identifier.includes('@');
         const phone = isEmail ? null : normalizePhone(identifier);
-
-        if (!isEmail && !phone) {
-            return c.json({ error: 'Invalid credentials' }, 401);
-        }
+        const [match, value] = isEmail ? ['u.email = ?', identifier.toLowerCase()]
+            : phone ? ['u.phone = ? AND u.phone_verified = TRUE', phone]
+            : ['u.username = ? COLLATE NOCASE', identifier];
 
         let userQuery: { id: string; email: string; username: string; password_hash: string; characterId: string } | null = null;
 
@@ -117,15 +103,15 @@ auth.post('/login', zValidator('json', loginSchema), async (c) => {
                     SELECT u.id, u.email, u.username, u.password_hash, c.id as characterId
                     FROM users u
                     LEFT JOIN characters c ON u.id = c.user_id
-                    WHERE ${isEmail ? 'u.email = ?' : 'u.phone = ? AND u.phone_verified = TRUE'}
+                    WHERE ${match}
                 `)
-                .bind(isEmail ? identifier : phone)
+                .bind(value)
                 .first<{ id: string; email: string; username: string; password_hash: string; characterId: string }>();
         } catch (lookupError) {
             // The phone columns arrive with migration 0018. If this release is
             // running ahead of it, treat a phone identifier as simply unknown
             // rather than surfacing a 500 on the login form.
-            if (isEmail) throw lookupError;
+            if (!phone) throw lookupError;
             console.error('Phone lookup unavailable (migration 0018 not applied?):', lookupError);
             return c.json({ error: 'Invalid credentials' }, 401);
         }

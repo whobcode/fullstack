@@ -106,6 +106,20 @@ bucket_name = "shade-media"
 # https://developers.cloudflare.com/workers-ai/
 [ai]
 binding = "AI"
+
+# Rate Limiting Binding: sign-up, log-in and emailed links (workers/src/api/auth.ts).
+# namespace_id is shared across the whole account. cftwit uses 1001 and 1002.
+# https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+#
+# In the older "unsafe" form on purpose. The build goes through @cloudflare/vite-plugin
+# 1.7.5, whose wrangler predates [[ratelimits]] and drops it with only a warning, leaving
+# no limit at all. test/config.test.ts checks that it survives the build.
+[[unsafe.bindings]]
+name = "AUTH_LIMITER"
+type = "ratelimit"
+namespace_id = "2001"
+simple = { limit = 10, period = 60 }
+
 # Queue Producer Bindings
 # https://developers.cloudflare.com/queues/
 [[queues.producers]]

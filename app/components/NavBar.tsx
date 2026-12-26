@@ -130,13 +130,16 @@ export function NavBar() {
                     </button>
                   </>
                 ) : (
-                  <Link
-                    to="/login"
-                    onClick={() => setMenuOpen(false)}
-                    className="block px-3 py-2 rounded-lg text-sm text-shade-red-300 hover:bg-shade-red-900/25 hover:text-shade-red-100 transition-colors"
-                  >
-                    Login
-                  </Link>
+                  [{ to: '/shade/login', label: 'Log in' }, { to: '/shade/signup', label: 'Sign up' }].map(({ to, label }) => (
+                    <Link
+                      key={to}
+                      to={to}
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-3 py-2 rounded-lg text-sm text-shade-red-300 hover:bg-shade-red-900/25 hover:text-shade-red-100 transition-colors"
+                    >
+                      {label}
+                    </Link>
+                  ))
                 )}
               </div>
             </div>

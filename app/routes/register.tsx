@@ -1,18 +1,12 @@
-import { redirect, type LoaderFunctionArgs } from "react-router";
+import { redirect } from "react-router";
 
-// Signing up happens on the social site, for the same reason signing in does:
-// one identity across both, created in one place. A cftwit signup writes this
-// database's users row too, so a player created there arrives here complete,
-// and the character is minted on their first visit to the game.
+// The game has its own sign-up again, inside /shade. This is the old address, kept for
+// the links and bookmarks that use it. The page there also offers signing up on
+// hwmnbn.me, which makes the same account.
 //
-// Registering here instead would have made an account with no social side,
-// which is the half this product is moving to.
-//
-// next=game sends them back into the game once they are done, rather than
-// leaving them on a timeline they did not ask for yet.
-export function loader({ request }: LoaderFunctionArgs) {
-  const url = new URL(request.url);
-  return redirect(`https://hwmnbn.me/signup?next=game${url.hash}`, 302);
+// 302, not 301: a routing arrangement, not a permanent fact about the URL.
+export function loader() {
+  return redirect("/shade/signup", 302);
 }
 
 export default function RegisterRedirect() {

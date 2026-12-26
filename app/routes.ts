@@ -18,7 +18,9 @@ export default [
   // Game Routes (under /shade prefix). The layout carries the game-only theme
   // scope (.shade-dark-bg); it adds no path segment.
   layout("routes/shade.layout.tsx", [
-    route("shade", "routes/shade.index.tsx"),  // Game landing/login page
+    route("shade", "routes/shade.index.tsx"),  // Game landing page
+    route("shade/signup", "routes/shade.signup.tsx"),
+    route("shade/login", "routes/shade.login.tsx"),
     route("shade/dashboard", "routes/game.dashboard.tsx"),
     route("shade/profile", "routes/shade.profile.tsx"),
     route("shade/u/:username", "routes/shade.u.$username.tsx"),  // Public profile (trophies only)

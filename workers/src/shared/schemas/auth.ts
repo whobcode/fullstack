@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
 export const registerSchema = z.object({
-  email: z.string().email({ message: 'Invalid email address' }),
+  // Stored lowercase, so one address can't hold two accounts.
+  email: z.string().trim().toLowerCase().email({ message: 'Invalid email address' }),
   username: z
     .string()
+    .trim()
     .min(3, { message: 'Username must be at least 3 characters long' })
     .max(20, { message: 'Username must be no more than 20 characters long' })
     .regex(/^[a-zA-Z0-9_]+$/, {
@@ -11,16 +13,19 @@ export const registerSchema = z.object({
     }),
   password: z
     .string()
-    .min(8, { message: 'Password must be at least 8 characters long' }),
+    .min(8, { message: 'Password must be at least 8 characters long' })
+    // hwmnbn.me takes the same password and stops at 128.
+    .max(128, { message: 'Password must be no more than 128 characters long' }),
 });
 
-// The `email` field carries either an email address or a phone number; the
-// handler decides which by looking for an "@". It keeps its original name so
-// that existing clients posting `{ email, password }` keep working.
+// The `email` field carries an email address, a phone number or a username; the
+// handler decides which. It keeps its original name so that existing clients
+// posting `{ email, password }` keep working.
 export const loginSchema = z.object({
   email: z
     .string()
-    .min(3, { message: 'Enter your email address or phone number' }),
+    .trim()
+    .min(3, { message: 'Enter your email address or username' }),
   password: z.string().min(1, { message: 'Password is required' }),
 });
 
