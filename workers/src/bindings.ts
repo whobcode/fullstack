@@ -19,6 +19,9 @@ export type Bindings = {
   // Workers AI
   AI: Ai;
 
+  // Sign-up, log-in and emailed links, per address. Missing means unlimited.
+  AUTH_LIMITER?: RateLimit;
+
   // Environment Variables
   XP_RATE_PER_HOUR: string;
   DAILY_XP_CAP: string;

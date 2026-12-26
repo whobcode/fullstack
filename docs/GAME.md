@@ -20,6 +20,21 @@ current systems and the source of truth for each.
 > flow (`workers/src/core/battle-engine.ts`, `app/routes/battles.$id.tsx`) is
 > legacy and not used by the main attack flows.
 
+## Getting in
+
+`/shade/signup` and `/shade/login`, or the same two pages on hwmnbn.me. Either way it
+is one account: `users.id` is shared by both sites. Signing up here makes the account,
+its first character and its trophies in one batch (`workers/src/core/signup.ts`), and
+within 15 minutes hwmnbn.me copies the player across. That copy is hidden until they
+sign in on that side. The class is rolled at random, as it is for everyone.
+
+- Log in with a name, an email address or a verified phone number.
+- Ten tries a minute per address, shared by sign-up, log-in and the emailed links.
+- An address that belongs to an 8hues member who hasn't been brought over yet is
+  refused, because their account is about to be created from there.
+- Forgotten passwords go through https://hwmnbn.me/forgot, which sets the password
+  on both sides. A brand-new player has to wait for that first copy before it works.
+
 ## Characters & classes
 
 A user can own multiple characters (slots). Each character has a class with base

@@ -1,6 +1,6 @@
 # Where things stand
 
-_Last updated 2026-12-25. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
+_Last updated 2026-12-26. The rules of Story Mode are documented in `docs/GAME.md`; this file is where the work stands and what is easy to get wrong._
 
 ## Story Mode: the whole book is live
 
@@ -14,11 +14,15 @@ _Last updated 2026-12-25. The rules of Story Mode are documented in `docs/GAME.m
 ## Signing in, and forgotten passwords
 
 - The social side is a different app now: `whobcode/cftwit`, serving hwmnbn.me. This repo serves only the game, at shade.hwmnbn.me. The social pages and routes still in this repo are left over.
-- **One account covers both.** `users.id` is the same on each side. The game has no login form: `/login`, `/register`, `/forgot-password` and `/settings` redirect to hwmnbn.me, which signs people in and hands them back to the game.
+- **One account covers both.** `users.id` is the same on each side.
+- **The game has its own sign-up and log-in again** (branch `game-sign-up`, 2026-12-26): `/shade/signup` and `/shade/login`, with hwmnbn.me's as the second button. The owner asked for "a sign up set up for the just the game side as well", which replaces the earlier choice (PR #53) to have only the social site's. `/register` and `/login` lead to the new pages. `/forgot-password` and `/settings` still go to hwmnbn.me.
+- Someone who signs up in the game is copied to hwmnbn.me within 15 minutes under the same id, hidden (`activated = 0`) until they sign in there. hwmnbn.me may shorten their name, so email is the safer way to sign in there.
+- Someone who signs up on hwmnbn.me gets a password on the game side only from cftwit PR #3 on (it needs a deploy of its own). Before that they can use the "Log in with hwmnbn.me" button.
+- **Sign-up refuses an 8hues member's address until the sync has brought them over** (`core/signup.ts`). Otherwise the same person ends up with two ids.
 - **Recovery is https://hwmnbn.me/forgot.** It emails a one-time link, good for an hour, that lets the person choose a new password and signs them in. Since 2026-12-24 (cftwit PR #1) that also sets the password here and signs them out of the game everywhere, the way changing it in Settings does.
-- **The ids have to match, or the game refuses people** ("Couldn't get you into .shade just now"). cftwit's `createGameHandoff` inserts into this database's `auth_handoffs`, whose foreign key needs the `users` row. Both sites import 8hues members on their own, and both must use the 8hues id: `core/hues-sync.ts` here, `src/sync.ts` there (cftwit PR #2). On 2026-12-24 every social account had a matching game account.
+- **The ids have to match, or the game refuses people** ("Couldn't get you into .shade just now"). cftwit's `createGameHandoff` inserts into this database's `auth_handoffs`, whose foreign key needs the `users` row. Both sites import 8hues members on their own, and both must use the 8hues id: `core/hues-sync.ts` here, `src/sync.ts` there (cftwit PR #2). On 2026-12-26 every person in the game had the same id on both sites, including the first 8hues member to join since the fix.
 - Two accounts can belong to one person. Ask which one they play before linking anything by email.
-- cftwit has no automatic deploy: it goes live with `npm run deploy`, and its migrations are applied by hand. **Its migration `0006` had not been run on the live database as of 2026-12-25**, so `/api/provision` (other apps signing people in) doesn't work there yet.
+- cftwit has no automatic deploy: it goes live with `npm run deploy`, and its migrations are applied by hand. All six of its migrations are on the live database; `0006` was run on 2026-12-26. That was what `/api/provision` (other apps signing people in) was missing, but no other app has used it for real yet.
 - The reset form and `/api/auth/password-reset/*` here are from before that. Nothing links to them.
 
 ## The 15-minute job
@@ -67,6 +71,8 @@ How that was read:
 ## Working on it
 
 - `npm test` plays the whole story against the real migrations; `npm run typecheck`; `npm run build`.
+- **The build reads `wrangler.toml` with an old wrangler** (4.21, inside `@cloudflare/vite-plugin` 1.7.5), not the one in `package.json`. A setting it doesn't know is dropped with only a warning, and the deploy still succeeds. `[[ratelimits]]` was one, so the limit is written as `[[unsafe.bindings]]`, and `test/config.test.ts` checks it. After adding any binding, look for it in `build/server/wrangler.json`.
+- Rate limit `namespace_id`s are shared across the whole Cloudflare account: cftwit has 1001 and 1002, the game has 2001.
 - Vitest stays on 3.x: npm 10 crashes resolving 4.x here.
 - To run it locally: `npx wrangler d1 migrations apply social_rpg_db --local --config wrangler.toml`, then `npm run dev`. Character ids must be UUIDs. A session row's `token_hash` is the SHA-256 hex of the `session_token` cookie. If the dev server dies on "not valid JSON" behind a proxy, pass a config with `inspectorPort: false` to the Cloudflare plugin.
 - Pushing a branch uploads a version but doesn't put it live. **Merging to `main` deploys**, and the migration runs by itself from `migrate.yml`. Until both land the story pages can error for a few seconds. Don't merge without the owner saying so.

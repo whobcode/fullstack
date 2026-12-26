@@ -178,7 +178,7 @@ export default function GamerProfilePage() {
     return (
       <div className="max-w-3xl mx-auto p-6 text-center">
         <p className="text-shade-red-300 mb-4">Log in to view your gamer profile.</p>
-        <Link to="/login" className="bg-shade-black-900 neon-border text-shade-red-600 px-6 py-2 rounded hover:neon-glow transition-all">
+        <Link to="/shade/login" className="bg-shade-black-900 neon-border text-shade-red-600 px-6 py-2 rounded hover:neon-glow transition-all">
           Login
         </Link>
       </div>

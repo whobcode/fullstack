@@ -21,12 +21,9 @@ class Statement {
   async first() { return this.runSync().results[0] ?? null; }
 }
 
-export function freshDb() {
-  const sqlite = new DatabaseSync(":memory:");
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
-    sqlite.exec(readFileSync(new URL(file, MIGRATIONS), "utf8"));
-  }
-  const db = {
+/** Any SQLite database, spoken to the way a D1 binding is. */
+export function asD1(sqlite: DatabaseSync): D1Database {
+  return {
     prepare: (sql: string) => new Statement(sqlite, sql),
     async batch(statements: Statement[]) {
       sqlite.exec("BEGIN");
@@ -39,8 +36,15 @@ export function freshDb() {
         throw e;
       }
     },
-  };
-  return { sqlite, db: db as unknown as D1Database };
+  } as unknown as D1Database;
+}
+
+export function freshDb() {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
+    sqlite.exec(readFileSync(new URL(file, MIGRATIONS), "utf8"));
+  }
+  return { sqlite, db: asD1(sqlite) };
 }
 
 /** A user with one fresh level-1 character, the way signup makes one. */

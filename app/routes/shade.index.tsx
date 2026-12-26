@@ -124,13 +124,13 @@ export default function ShadeIndexPage() {
           ) : (
             <>
               <Link
-                to="/login"
+                to="/shade/login"
                 className="block w-full max-w-xs mx-auto bg-gradient-to-r from-shade-red-700 via-fuchsia-700 to-shade-red-600 text-white px-8 py-4 rounded-lg font-bold text-lg hover:from-shade-red-600 hover:to-shade-red-500 transition-all shadow-lg shadow-fuchsia-900/40"
               >
                 Login to Enter
               </Link>
               <Link
-                to="/register"
+                to="/shade/signup"
                 className="block w-full max-w-xs mx-auto bg-shade-black-800 border border-fuchsia-700/50 text-fuchsia-200 px-8 py-3 rounded-lg hover:border-fuchsia-500 hover:text-fuchsia-100 transition-all"
               >
                 Claim Your Shade
