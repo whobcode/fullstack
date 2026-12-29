@@ -312,15 +312,22 @@ export function resolveBattle(
     };
   }
 
-  // Speed decides initiative AND how many hits the faster fighter lands before
-  // the slower can respond: roughly faster_speed / slower_speed extra strikes
-  // (capped). The slower fighter gets a single retaliation if still standing.
+  // Speed decides initiative, and the size of the lead sets the odds of striking
+  // again before the slower fighter's turn. The first hit always lands; each extra
+  // one (up to MAX_HITS in all) lands with chance 1 - slower / faster, and the
+  // chain stops at the first miss. Twice as fast: 50% for a 2nd hit, ~6% for all
+  // five. Equal speed: one hit each. The slower fighter gets a single retaliation
+  // if still standing. Rolls come from the battle's seed, so a battle replays.
   const aSpd = attacker.speed || 0;
   const dSpd = defender.speed || 0;
   const attackerFirst = aSpd >= dSpd;
   const MAX_HITS = 5;
-  const multiHits = (fast: number, slow: number) =>
-    Math.min(MAX_HITS, Math.max(1, Math.floor((fast || 0) / Math.max(1, slow || 0))));
+  const multiHits = (fast: number, slow: number) => {
+    const chance = fast > 0 ? Math.max(0, 1 - Math.max(1, slow) / fast) : 0;
+    let hits = 1;
+    while (hits < MAX_HITS && random() < chance) hits++;
+    return hits;
+  };
 
   const attackerHitCount = attackerFirst ? multiHits(aSpd, dSpd) : 1;
   const defenderHitCount = !allowCounter ? 0 : (attackerFirst ? 1 : multiHits(dSpd, aSpd));
