@@ -13,6 +13,7 @@ import { hashPassword, verifyPassword } from '../lib/auth';
 import { createSession } from '../lib/session';
 import { rollInitialCharacter, sanitizeGamertag } from '../core/classes';
 import { signUp } from '../core/signup';
+import { formerOwner, openAccountFor, setSocialPassword } from '../core/social-account';
 
 const auth = new Hono<{ Bindings: Bindings }>();
 
@@ -95,18 +96,24 @@ auth.post('/login', zValidator('json', loginSchema, firstProblem), async (c) => 
             : phone ? ['u.phone = ? AND u.phone_verified = TRUE', phone]
             : ['u.username = ? COLLATE NOCASE', identifier];
 
-        let userQuery: { id: string; email: string; username: string; password_hash: string; characterId: string } | null = null;
+        const find = (where: string, bound: string) => db
+            .prepare(`
+                SELECT u.id, u.email, u.username, u.password_hash, c.id as characterId
+                FROM users u
+                LEFT JOIN characters c ON u.id = c.user_id
+                WHERE ${where}
+            `)
+            .bind(bound)
+            .first<{ id: string; email: string; username: string; password_hash: string; characterId: string }>();
+        let userQuery: Awaited<ReturnType<typeof find>> = null;
 
         try {
-            userQuery = await db
-                .prepare(`
-                    SELECT u.id, u.email, u.username, u.password_hash, c.id as characterId
-                    FROM users u
-                    LEFT JOIN characters c ON u.id = c.user_id
-                    WHERE ${match}
-                `)
-                .bind(value)
-                .first<{ id: string; email: string; username: string; password_hash: string; characterId: string }>();
+            userQuery = await find(match, value);
+            // The name they had before it was matched to hwmnbn.me still gets them in.
+            if (!userQuery && !isEmail && !phone) {
+                const formerly = await formerOwner(db, identifier);
+                if (formerly) userQuery = await find('u.id = ?', formerly);
+            }
         } catch (lookupError) {
             // The phone columns arrive with migration 0018. If this release is
             // running ahead of it, treat a phone identifier as simply unknown
@@ -259,7 +266,8 @@ type GoogleUserResult = {
   avatar_url?: string;
 };
 
-async function ensureUserFromGoogle(db: D1Database, profile: GoogleTokenPayload): Promise<GoogleUserResult> {
+async function ensureUserFromGoogle(env: Bindings, profile: GoogleTokenPayload): Promise<GoogleUserResult> {
+  const db = env.DB;
   const avatarUrl = profile.picture ?? null;
   const rawProfileJson = JSON.stringify(profile);
 
@@ -324,24 +332,19 @@ async function ensureUserFromGoogle(db: D1Database, profile: GoogleTokenPayload)
     }
   }
 
-  const userId = crypto.randomUUID();
   const characterId = crypto.randomUUID();
-  const baseUsername = (profile.name || profile.given_name || 'g_user').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'guser';
-  const username = await generateUniqueUsername(db, baseUsername);
-
-  const characterStmt = await buildInitialCharacter(db, characterId, userId, username, SPECIAL_USERNAMES.includes(username.toLowerCase()));
-  const batch = [
+  const base = (profile.name || profile.given_name || 'g_user').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'guser';
+  const { id: userId, username } = await openAccountFor(env, { email, emailProven: !!profile.email_verified, base }, async (id, name) => db.batch([
     db.prepare(`INSERT INTO users (id, email, username, email_verified, avatar_url)
                 VALUES (?, ?, ?, ?, ?)`)
-      .bind(userId, email, username, !!profile.email_verified, avatarUrl),
+      .bind(id, email, name, !!profile.email_verified, avatarUrl),
     db.prepare(`INSERT INTO oauth_accounts (id, user_id, provider, provider_account_id, scope, raw_profile_json)
                 VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(crypto.randomUUID(), userId, 'google', profile.sub, 'openid email profile', rawProfileJson),
-    characterStmt,
+      .bind(crypto.randomUUID(), id, 'google', profile.sub, 'openid email profile', rawProfileJson),
+    await buildInitialCharacter(db, characterId, id, name, SPECIAL_USERNAMES.includes(name.toLowerCase())),
     db.prepare('INSERT INTO trophies (character_id) VALUES (?)')
       .bind(characterId),
-  ];
-  await db.batch(batch);
+  ]));
   return {
     id: userId,
     email,
@@ -417,7 +420,7 @@ auth.post('/google', zValidator('json', googleAuthSchema), async (c) => {
   const db = c.env.DB;
   try {
     const profile = await verifyGoogleToken(credential, c.env.GOOGLE_CLIENT_ID);
-    const user = await ensureUserFromGoogle(db, profile);
+    const user = await ensureUserFromGoogle(c.env, profile);
 
     // Check and grant special account status if applicable
     await checkAndGrantSpecialAccount(db, user.id, user.username);
@@ -562,20 +565,16 @@ auth.post('/magic-link/verify', zValidator('json', magicLinkVerifySchema), async
 
     if (!user) {
       // Create new user
-      const userId = crypto.randomUUID();
       const characterId = crypto.randomUUID();
-      const baseUsername = tokenRecord.email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'user';
-      const username = await generateUniqueUsername(db, baseUsername);
-
-      const characterStmt = await buildInitialCharacter(db, characterId, userId, username, SPECIAL_USERNAMES.includes(username.toLowerCase()));
-    const batch = [
+      const base = tokenRecord.email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'user';
+      // Opening the link proves the address, so an account it already has on hwmnbn.me is theirs.
+      const { id: userId, username } = await openAccountFor(c.env, { email: tokenRecord.email, emailProven: true, base }, async (id, name) => db.batch([
         db.prepare('INSERT INTO users (id, email, username, email_verified) VALUES (?, ?, ?, ?)')
-          .bind(userId, tokenRecord.email, username, true),
-        characterStmt,
+          .bind(id, tokenRecord.email, name, true),
+        await buildInitialCharacter(db, characterId, id, name, SPECIAL_USERNAMES.includes(name.toLowerCase())),
         db.prepare('INSERT INTO trophies (character_id) VALUES (?)')
           .bind(characterId),
-      ];
-      await db.batch(batch);
+      ]));
 
       user = { id: userId, email: tokenRecord.email, username, characterId };
       needsUsername = true;
@@ -827,8 +826,9 @@ auth.post('/password-reset/reset', zValidator('json', passwordResetSchema), asyn
       return c.json({ error: 'User not found' }, 404);
     }
 
-    // Hash and update password
+    // Hash and update password, on the account it belongs to first
     const passwordHash = await hashPassword(password);
+    await setSocialPassword(c.env, user.id, passwordHash);
     await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
       .bind(passwordHash, user.id)
       .run();
@@ -845,9 +845,10 @@ auth.post('/password-reset/reset', zValidator('json', passwordResetSchema), asyn
   }
 });
 
-// Change or create the current user's password (from account settings).
-// Accounts created via Google / magic link have no password yet, so this also
-// serves as "create a password" — in that case currentPassword is not required.
+// Change the current user's password, here and on the hwmnbn.me account it belongs to.
+// It always takes the current one: a session left open in the game must not be enough to
+// lock someone out of both sites. Anyone without a password (Google, emailed link, phone)
+// makes one at hwmnbn.me/forgot, which sends a link to their address and sets it for both.
 auth.post('/password/change', authMiddleware, zValidator('json', passwordChangeSchema), async (c) => {
   const authUser = c.get('user') as { id: string };
   const { currentPassword, newPassword } = c.req.valid('json');
@@ -863,20 +864,18 @@ auth.post('/password/change', authMiddleware, zValidator('json', passwordChangeS
       return c.json({ error: 'User not found' }, 404);
     }
 
-    const hadPassword = !!row.password_hash;
-
-    // If the account already has a password, the current one must be supplied and correct.
-    if (hadPassword) {
-      if (!currentPassword) {
-        return c.json({ error: 'Current password is required' }, 400);
-      }
-      const ok = await verifyPassword(currentPassword, row.password_hash!);
-      if (!ok) {
-        return c.json({ error: 'Current password is incorrect' }, 401);
-      }
+    if (!row.password_hash) {
+      return c.json({ error: "You don't have a password yet. Make one at hwmnbn.me/forgot." }, 409);
+    }
+    if (!currentPassword) {
+      return c.json({ error: 'Current password is required' }, 400);
+    }
+    if (!(await verifyPassword(currentPassword, row.password_hash))) {
+      return c.json({ error: 'Current password is incorrect' }, 401);
     }
 
     const newHash = await hashPassword(newPassword);
+    await setSocialPassword(c.env, authUser.id, newHash);
     await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
       .bind(newHash, authUser.id)
       .run();
@@ -890,9 +889,7 @@ auth.post('/password/change', authMiddleware, zValidator('json', passwordChangeS
         .run();
     }
 
-    return c.json({
-      message: hadPassword ? 'Password changed successfully' : 'Password created successfully',
-    });
+    return c.json({ message: 'Password changed successfully' });
   } catch (error) {
     console.error('Password change error:', error);
     return c.json({ error: 'An internal error occurred' }, 500);
@@ -1048,20 +1045,19 @@ auth.post('/phone/verify', zValidator('json', phoneCodeVerifySchema), async (c) 
     } else {
       // First sign-in from this number: create the account the same way the
       // OAuth paths do, with a generated username the user is asked to confirm.
-      userId = crypto.randomUUID();
       const characterId = crypto.randomUUID();
-      const username = await generateUniqueUsername(db, 'user' + phone.slice(-4));
-      const email = `${username}@phone.local`;
+      const email = `${crypto.randomUUID()}@phone.local`;
       const phoneHash = pepper ? await hashPhone(phone, pepper) : null;
 
-      const characterStmt = await buildInitialCharacter(db, characterId, userId, username, false);
-      await db.batch([
+      const opened = await openAccountFor(c.env, { email, emailProven: false, base: 'user' + phone.slice(-4) }, async (id, name) => db.batch([
         db.prepare(`INSERT INTO users (id, email, username, phone, phone_verified, phone_hash)
                     VALUES (?, ?, ?, ?, TRUE, ?)`)
-          .bind(userId, email, username, phone, phoneHash),
-        characterStmt,
+          .bind(id, email, name, phone, phoneHash),
+        await buildInitialCharacter(db, characterId, id, name, false),
         db.prepare('INSERT INTO trophies (character_id) VALUES (?)').bind(characterId),
-      ]);
+      ]));
+      userId = opened.id;
+      const username = opened.username;
 
       userData = { id: userId, email, username, characterId, needs_username_confirmation: true };
     }

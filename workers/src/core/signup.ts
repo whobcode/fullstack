@@ -1,13 +1,14 @@
 /**
  * Signing up on the game itself, without going through hwmnbn.me.
  *
- * It is still one account: users.id is shared, and hwmnbn.me's member sync copies new
- * players across within the quarter hour. The copy stays hidden there until the person
- * signs in on that side, so someone who only wants the game never shows up on it.
+ * It is still one account, and the social side owns it: it is opened there first, under the
+ * same id, name and password, and the game's row hangs off it. It stays hidden there until
+ * the person signs in on that side, so someone who only wants the game never shows up on it.
  */
 import type { Bindings } from '../bindings';
 import { buildInitialCharacter, SPECIAL_USERNAMES } from '../api/auth';
 import { deletedEmailHash } from './account-deletion';
+import { nameIsFree, openSocialAccount, undoSocialAccount } from './social-account';
 import { hashPassword } from '../lib/auth';
 import type { RegisterInput } from '../shared/schemas/auth';
 
@@ -30,16 +31,18 @@ async function arrivingFrom8hues(env: Bindings, email: string): Promise<boolean>
   return !(await env.DB.prepare('SELECT 1 FROM deleted_accounts WHERE email_hash = ?').bind(await deletedEmailHash(email)).first());
 }
 
-/** Create the account, its first character and its trophies, or say which field is the problem. */
+/** Open the account on both sides, with its first character and trophies, or say which field is the problem. */
 export async function signUp(env: Bindings, { email, username, password }: RegisterInput): Promise<SignUpResult> {
   const db = env.DB;
   if (await db.prepare('SELECT 1 FROM users WHERE lower(trim(email)) = ?').bind(email).first()) return EMAIL_TAKEN;
-  if (await db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE').bind(username).first()) return NAME_TAKEN;
+  if (!(await nameIsFree(env, username))) return NAME_TAKEN;
   if (await arrivingFrom8hues(env, email)) return EMAIL_TAKEN;
 
   const userId = crypto.randomUUID();
   const characterId = crypto.randomUUID();
   const passwordHash = await hashPassword(password);
+  const opened = await openSocialAccount(env, { id: userId, email, username, passwordHash });
+  if (!opened.ok) return opened.field === 'email' ? EMAIL_TAKEN : NAME_TAKEN;
   try {
     await db.batch([
       db.prepare('INSERT INTO users (id, email, username, password_hash) VALUES (?, ?, ?, ?)').bind(userId, email, username, passwordHash),
@@ -47,6 +50,7 @@ export async function signUp(env: Bindings, { email, username, password }: Regis
       db.prepare('INSERT INTO trophies (character_id) VALUES (?)').bind(characterId),
     ]);
   } catch (e) {
+    await undoSocialAccount(env, userId);
     // Two people can ask for the same thing at once. The database settles it.
     const message = String(e);
     if (message.includes('users.email')) return EMAIL_TAKEN;

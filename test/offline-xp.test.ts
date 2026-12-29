@@ -115,6 +115,7 @@ describe("the scheduled job", () => {
     vi.resetModules();
     vi.doMock("../workers/src/core/bots", () => ({ runBotAttacks: vi.fn(), runBotHitlistClaims: vi.fn(), runBotBounties: vi.fn() }));
     vi.doMock("../workers/src/core/hues-sync", () => ({ syncHuesMembers: async () => ({ created: 0, pending: 0 }) }));
+    vi.doMock("../workers/src/core/social-account", () => ({ matchNamesToSocial: async () => 0 }));
     vi.doMock("../workers/src/core/bot-culls", () => ({ cullBotsForNewMembers: async () => 0 }));
     vi.doMock("../workers/src/core/autopilot", () => ({ runAutopilot: async () => 0 }));
     vi.spyOn(console, "log").mockImplementation(() => {});

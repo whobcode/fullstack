@@ -25,11 +25,12 @@ const MAX_PER_TICK = 50;
 // Shade usernames follow the register form's rules: 3-20 of [A-Za-z0-9_].
 // 8hues handles are free text ("dom top", "yahya...."), so spaces become
 // underscores and anything else outside the set is dropped. The base is kept
-// to 16 so generateUniqueUsername's numeric suffix still fits in 20.
+// to 12, as cftwit's sync does with the same handle, so both sides settle on the
+// same name. Where they still differ, theirs wins (core/social-account.ts).
 function usernameFromHandle(handle: string, email: string): string {
     const clean = (s: string) => s.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '').replace(/_+/g, '_');
     let base = clean(handle) || clean(email.split('@')[0]) || 'member';
-    base = base.slice(0, 16);
+    base = base.slice(0, 12);
     while (base.length < 3) base += '0';
     return base;
 }

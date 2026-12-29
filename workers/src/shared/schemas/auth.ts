@@ -7,7 +7,8 @@ export const registerSchema = z.object({
     .string()
     .trim()
     .min(3, { message: 'Username must be at least 3 characters long' })
-    .max(20, { message: 'Username must be no more than 20 characters long' })
+    // hwmnbn.me's limit. The account is opened there, under this name.
+    .max(15, { message: 'Username must be no more than 15 characters long' })
     .regex(/^[a-zA-Z0-9_]+$/, {
       message: 'Username can only contain letters, numbers, and underscores',
     }),
