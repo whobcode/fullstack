@@ -2,6 +2,7 @@ import type { Bindings } from "../bindings";
 import { applyResourceRegeneration } from "./regen";
 import { runBotAttacks, runBotHitlistClaims, runBotBounties } from "./bots";
 import { syncHuesMembers } from "./hues-sync";
+import { matchNamesToSocial } from "./social-account";
 import { cullBotsForNewMembers } from "./bot-culls";
 import { runAutopilot } from "./autopilot";
 import { awardOfflineXp, trimOfflineXpLedger } from "./offline-xp";
@@ -14,6 +15,14 @@ export async function handleScheduled(env: Bindings) {
         if (created || pending) console.log(`8hues sync: created ${created}, ${pending} still pending`);
     } catch (e) {
         console.error('8hues sync error:', e);
+    }
+
+    // Usernames belong to the social side: anyone whose name differs there gets that one.
+    try {
+        const renamed = await matchNamesToSocial(env);
+        if (renamed) console.log(`Names: brought ${renamed} into line with the social side`);
+    } catch (e) {
+        console.error('Name match error:', e);
     }
 
     // Each new human account replaces one bot, weakest first.

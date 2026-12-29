@@ -91,21 +91,18 @@ users.put(
     const { username, bio, avatar_url } = c.req.valid('json');
     const db = c.env.DB;
 
-    // Check for username uniqueness if it's being changed
+    // The name comes from their hwmnbn.me account (core/social-account.ts). Changed here,
+    // it would only be put back.
     if (username && username !== user.username) {
-      const existing = await db.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
-      if (existing) {
-        return c.json({ error: 'Username is already taken' }, 409);
-      }
+      return c.json({ error: "Your username comes from your hwmnbn.me account and can't be changed here" }, 409);
     }
 
     try {
       await db
         .prepare(
-          'UPDATE users SET username = ?, bio = ?, avatar_url = ? WHERE id = ?'
+          'UPDATE users SET bio = ?, avatar_url = ? WHERE id = ?'
         )
         .bind(
-          username || user.username,
           bio, // bio can be null
           avatar_url, // avatar_url can be null
           user.id

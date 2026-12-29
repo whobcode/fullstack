@@ -82,6 +82,13 @@ binding = "HUES_DB"
 database_name = "hue_green_db"
 database_id = "42c1a01b-3a92-445e-b7d2-2fedc5ee0060"
 
+# The social side's database. A player's account belongs to their account there
+# (workers/src/core/social-account.ts). No migrations_dir: its migrations are social/'s.
+[[d1_databases]]
+binding = "SOCIAL_DB"
+database_name = "cftwit"
+database_id = "1491901a-e139-40bf-857e-99b9d0611c16"
+
 # Durable Object Bindings
 # https://developers.cloudflare.com/workers/wrangler/configuration/#durable-objects
 [durable_objects]

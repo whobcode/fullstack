@@ -2,6 +2,7 @@ export type Bindings = {
   // D1 Databases
   DB: D1Database;
   HUES_DB: D1Database; // 8hues database, for user migration/sync
+  SOCIAL_DB: D1Database; // hwmnbn.me's database: the account each player belongs to (core/social-account.ts)
 
   // R2 Buckets
   MEDIA: R2Bucket;

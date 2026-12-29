@@ -1,10 +1,18 @@
+- Two workers live here. The game (`shade-me`, shade.hwmnbn.me) is the repo root.
+  The social side (`cftwit`, hwmnbn.me) is `social/`, with its own package.json,
+  wrangler.jsonc, migrations and database. Run its commands from that folder.
+
+- The social account is the real one and the game account belongs to it: same id,
+  name and password. Anything in the game that opens an account, or sets a name or
+  password, goes through `workers/src/core/social-account.ts`.
+
 - Build and deploy are Cloudflare's job, not GitHub's. Cloudflare Workers
   Builds builds and deploys this worker straight from the repo on every push to
   main. Do not add a deploy step to Actions — that was a second pipeline doing
   the same work, and it silently failed while Workers Builds did the real
   releases.
 
-- `.github/workflows/migrate.yml` applies pending D1 migrations on push. It is
+- `.github/workflows/migrate.yml` applies pending D1 migrations for both on push. It is
   the one piece Workers Builds does not do. Both run on the same push and
   therefore race, which is fine while migrations stay additive; a destructive
   one (dropping or renaming something live code reads) needs the deploy held

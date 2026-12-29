@@ -5,6 +5,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 const MIGRATIONS = new URL("../migrations/", import.meta.url);
+const SOCIAL_MIGRATIONS = new URL("../social/migrations/", import.meta.url);
+
+function migrated(dir: URL) {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    sqlite.exec(readFileSync(new URL(file, dir), "utf8"));
+  }
+  return sqlite;
+}
 
 class Statement {
   constructor(private db: DatabaseSync, private sql: string, private args: SQLInputValue[] = []) {}
@@ -40,12 +49,12 @@ export function asD1(sqlite: DatabaseSync): D1Database {
 }
 
 export function freshDb() {
-  const sqlite = new DatabaseSync(":memory:");
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
-    sqlite.exec(readFileSync(new URL(file, MIGRATIONS), "utf8"));
-  }
+  const sqlite = migrated(MIGRATIONS);
   return { sqlite, db: asD1(sqlite) };
 }
+
+/** The social side's database, from its own migrations. */
+export const socialDb = () => migrated(SOCIAL_MIGRATIONS);
 
 /** A user with one fresh level-1 character, the way signup makes one. */
 export function newCharacter(sqlite: DatabaseSync, over: Record<string, SQLInputValue> = {}) {

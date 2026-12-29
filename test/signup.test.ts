@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { DatabaseSync as Sqlite } from "node:sqlite";
-import { asD1, freshDb } from "./d1";
+import { asD1, freshDb, socialDb } from "./d1";
 import auth from "../workers/src/api/auth";
 import users from "../workers/src/api/users";
 import { deletedEmailHash } from "../workers/src/core/account-deletion";
@@ -14,7 +14,7 @@ beforeEach(() => {
   game = fresh.sqlite;
   hues = new Sqlite(":memory:");
   hues.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT, banned INTEGER)");
-  env = { DB: fresh.db, HUES_DB: asD1(hues) };
+  env = { DB: fresh.db, HUES_DB: asD1(hues), SOCIAL_DB: asD1(socialDb()) };
 });
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>

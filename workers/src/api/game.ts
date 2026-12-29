@@ -10,6 +10,7 @@ import { MAX_LEVEL, getTotalStatPointsForLevel, getAllLevelAchievementsUpTo, get
 import { BASE_STATS, CHARACTER_CLASSES } from '../core/classes';
 import { ELEMENTS, ELEMENTLESS_CLASS, canHoldElement, elementForClass } from '../core/elements';
 import { regenUserCharacters } from '../core/regen';
+import { formerOwner } from '../core/social-account';
 import story from './story';
 
 type App = {
@@ -516,12 +517,18 @@ async function resolveProfileUser(db: D1Database, name: string): Promise<Profile
         .bind(name)
         .first<ProfileUser>();
     if (byName) return byName;
-    return db
+    const byTag = await db
         .prepare(`SELECT u.id, u.username, u.shade_avatar_url, u.created_at
                   FROM characters c JOIN users u ON u.id = c.user_id
                   WHERE c.gamertag = ? COLLATE NOCASE`)
         .bind(name)
         .first<ProfileUser>();
+    if (byTag) return byTag;
+    // A link from before their name changed to match hwmnbn.me.
+    const formerly = await formerOwner(db, name);
+    return formerly
+        ? db.prepare('SELECT id, username, shade_avatar_url, created_at FROM users WHERE id = ?').bind(formerly).first<ProfileUser>()
+        : null;
 }
 
 // Public profile for any user: their characters with TROPHIES ONLY. Combat

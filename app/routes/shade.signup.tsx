@@ -14,8 +14,8 @@ export default function ShadeSignUpPage() {
       <form onSubmit={(e) => { e.preventDefault(); submit({ username, email, password }); }} className="space-y-4">
         <AuthField
           label="Name" name="username" value={username} onChange={(e) => setUsername(e.target.value)} error={errorFor("username")}
-          hint="3 to 20 letters, numbers or underscores. Other players see this."
-          autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+"
+          hint="3 to 15 letters, numbers or underscores. Other players see this."
+          autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={15} pattern="[A-Za-z0-9_]+"
           title="Letters, numbers and underscores only"
         />
         <AuthField

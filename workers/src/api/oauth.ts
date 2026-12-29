@@ -4,10 +4,10 @@ import type { Bindings } from '../bindings';
 import { createSession } from '../lib/session';
 import {
   buildInitialCharacter,
-  generateUniqueUsername,
   checkAndGrantSpecialAccount,
   SPECIAL_USERNAMES,
 } from './auth';
+import { openAccountFor } from '../core/social-account';
 import { getProvider, listEnabledProviders, type NormalizedProfile } from '../core/oauth-providers';
 
 // Server-side OAuth2 (authorization-code) login for social providers
@@ -92,7 +92,7 @@ oauth.get('/:provider/callback', async (c) => {
 
   try {
     const profile = await provider.exchange(code, callbackUrl(c, providerId));
-    const result = await ensureUserFromOAuth(c.env.DB, providerId, profile);
+    const result = await ensureUserFromOAuth(c.env, providerId, profile);
 
     await checkAndGrantSpecialAccount(c.env.DB, result.id, result.username);
 
@@ -117,10 +117,11 @@ type EnsureResult = { id: string; username: string; needs_username_confirmation:
 
 // Find-or-link-or-create a user for a normalized social profile.
 async function ensureUserFromOAuth(
-  db: D1Database,
+  env: Bindings,
   provider: string,
   profile: NormalizedProfile,
 ): Promise<EnsureResult> {
+  const db = env.DB;
   const rawProfileJson = JSON.stringify(profile.raw);
 
   // 1) Already linked: this exact provider account is known.
@@ -171,36 +172,25 @@ async function ensureUserFromOAuth(
   }
 
   // 3) Brand-new user: create account + initial character + trophies + link.
-  const userId = crypto.randomUUID();
   const characterId = crypto.randomUUID();
   const email = profile.email ?? `${provider}_${profile.providerAccountId}@${provider}.local`;
-  const baseUsername =
+  const base =
     (profile.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || `${provider}user`;
-  const username = await generateUniqueUsername(db, baseUsername);
-
-  const characterStmt = await buildInitialCharacter(
-    db,
-    characterId,
-    userId,
-    username,
-    SPECIAL_USERNAMES.includes(username.toLowerCase()),
-  );
-
-  await db.batch([
+  const { id, username } = await openAccountFor(env, { email, emailProven: !!profile.email && profile.emailVerified, base }, async (userId, name) => db.batch([
     db
       .prepare('INSERT INTO users (id, email, username, email_verified, avatar_url) VALUES (?, ?, ?, ?, ?)')
-      .bind(userId, email, username, profile.emailVerified ? 1 : 0, profile.avatarUrl),
+      .bind(userId, email, name, profile.emailVerified ? 1 : 0, profile.avatarUrl),
     db
       .prepare(
         `INSERT INTO oauth_accounts (id, user_id, provider, provider_account_id, scope, raw_profile_json)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .bind(crypto.randomUUID(), userId, provider, profile.providerAccountId, profile.scope, rawProfileJson),
-    characterStmt,
+    await buildInitialCharacter(db, characterId, userId, name, SPECIAL_USERNAMES.includes(name.toLowerCase())),
     db.prepare('INSERT INTO trophies (character_id) VALUES (?)').bind(characterId),
-  ]);
+  ]));
 
-  return { id: userId, username, needs_username_confirmation: true };
+  return { id, username, needs_username_confirmation: true };
 }
 
 export default oauth;
