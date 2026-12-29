@@ -5,7 +5,9 @@ Mirrors workers/src/core/storm8-battle-engine.ts:
   attack power  = equipment(0 now) + skill_points*level(0) + attack + dragon bonus
   defense power = defense
   hit(a,d)      = max(1, round(a*a / (a + d + 1)))
-  speed         = initiative, plus floor(fast/slow) hits capped at 5
+  speed         = initiative; the first hit is sure and each extra hit (5 in
+                  all) lands with chance 1 - slow/fast, stopping at a miss.
+                  The search uses the expected hit count.
 
 Variance (+/-15%) is left out of the search: it is symmetric, so it shifts
 individual fights but not which allocation is best on average.
@@ -100,7 +102,9 @@ def wins(att, dfn):
     d_hit = hit(attack_power(dfn), att['defense'])
     a_spd, d_spd = att['speed'], dfn['speed']
     first = a_spd >= d_spd
-    multi = lambda f, s: min(5, max(1, f // max(1, s)))
+    def multi(f, s):
+        p = max(0.0, 1 - max(1, s) / f) if f > 0 else 0.0
+        return sum(p ** k for k in range(5))  # expected hits, first one sure
     a_n = multi(a_spd, d_spd) if first else 1
     d_n = 1 if first else multi(d_spd, a_spd)
 

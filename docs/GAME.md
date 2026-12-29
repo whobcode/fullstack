@@ -88,9 +88,9 @@ Two at 300 is +200%, so each of that player's characters fights with three
 times its computed attack, health and defence
 (`workers/src/core/max-level-bonus.ts`).
 
-**Speed is excluded.** It already decides initiative and the multi-hit count,
-so multiplying it would hand anyone with a level-300 character a permanent
-five-hit first strike against everyone else.
+**Speed is excluded.** It already decides initiative and the odds of extra
+hits, so multiplying it would hand anyone with a level-300 character a
+near-certain run of extra hits on their first strike against everyone else.
 
 The bonus is **capped at the character slot maximum** — every slot filled with
 a level-300 character is the ceiling, currently **+700% (an 8× multiplier)**
@@ -112,7 +112,7 @@ to know about it.
 
 - **Effective power**: `attack_skill_points × level + equipment×clan + ATK (+ dragon DEF+SPD bonus)`, defense analogously. Equipment is floored at ×1 so abilities count even for solo players.
 - **Mitigation damage**: roughly `attack² / (attack + defense)`, with ±15% variance and a minimum of 1 — defense reduces damage but never blocks it entirely, so every landed hit chips health.
-- **Speed = initiative + multi-hit**: the faster fighter strikes first and lands about `floor(faster_speed / slower_speed)` hits (capped at 5) before the slower one gets a single counterattack — *if still alive*. A big speed lead can kill before the opponent swings.
+- **Speed = initiative + a chance of extra hits**: the faster fighter strikes first, and that hit always lands. Each extra hit (up to 5 in all) lands with chance `1 − slower_speed / faster_speed`, and the run stops at the first miss; then the slower one gets a single counterattack — *if still alive*. Twice as fast: 50% for a 2nd hit, 25% for a 3rd, about 6% for all five. Four times as fast: 75% for a 2nd, about 32% for all five. Equal speed: one hit each. The rolls come from the battle's seed, so a battle still replays exactly. A big speed lead can still kill before the opponent swings, but it is no longer certain.
 - **Kills**: bringing a target to 0 HP gives the winner +1 kill / +1 win and the loser +1 death / +1 loss (`bumpTrophies`, upsert). A defeated character stays at 0 HP (unattackable) until healed.
 - **Currency steal**: the winner steals a share of the loser's unbanked currency.
 
@@ -282,7 +282,9 @@ existing characters, scoring each candidate both attacking and defending.
 
 > The unconstrained optimum is **100% speed for every class**. Ability attack
 > is already lethal, so the only thing points can still buy is striking first,
-> and speed grants both initiative and up to five hits. The seeded bots reserve
+> and speed grants both initiative and the odds of up to five hits. (That was
+> measured when extra hits were certain, `floor(fast / slow)`; they are now a
+> chance per hit, which takes some of the edge off very large speed leads.) The seeded bots reserve
 > 60% for their class's own stat so the ladder is not uniform — but the
 > underlying dominance is a live balance issue, not a quirk of the seeding.
 
