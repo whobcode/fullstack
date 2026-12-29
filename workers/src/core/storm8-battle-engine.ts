@@ -61,6 +61,14 @@ export type BattleResult = {
   first_striker: 'attacker' | 'defender'; // Decided by speed (initiative)
   attacker_hits: number;         // How many times the attacker struck (speed → multi-hit)
   defender_hits: number;         // How many times the defender struck back
+  // For the battle animation: the size of one hit from each side (every hit in a
+  // chain is the same size; the last may overkill), whether the faster fighter's
+  // chain ended on a missed extra-hit roll, and each side's element multiplier.
+  attacker_hit_damage: number;
+  defender_hit_damage: number;
+  extra_hit_missed: boolean;
+  attacker_element_multiplier: number;
+  defender_element_multiplier: number;
   variance_applied: number; // For debugging/display
   attacker_effective_power: number;
   defender_effective_power: number;
@@ -285,6 +293,10 @@ export function resolveBattle(
   const counterHit = allowCounter ? Math.round(computeHit(defenderAtk.value, attackerDef.value) * defenderAdvantage) : 0;
 
   const baseResult = {
+    attacker_hit_damage: attackerHit,
+    defender_hit_damage: counterHit,
+    attacker_element_multiplier: attackerAdvantage,
+    defender_element_multiplier: allowCounter ? defenderAdvantage : 1,
     variance_applied: attackerAtk.variance,
     attacker_effective_power: attackerAtk.value,
     defender_effective_power: defenderDef.value,
@@ -308,6 +320,7 @@ export function resolveBattle(
       first_striker: 'attacker',
       attacker_hits: 0,
       defender_hits: 0,
+      extra_hit_missed: false,
       ...baseResult,
     };
   }
@@ -322,10 +335,15 @@ export function resolveBattle(
   const dSpd = defender.speed || 0;
   const attackerFirst = aSpd >= dSpd;
   const MAX_HITS = 5;
+  // Set when a real extra-hit roll (chance above zero) fails, so the arena can
+  // show the chain breaking. Reading the flag uses no randomness, so battles
+  // replay exactly as before.
+  let extraHitMissed = false;
   const multiHits = (fast: number, slow: number) => {
     const chance = fast > 0 ? Math.max(0, 1 - Math.max(1, slow) / fast) : 0;
     let hits = 1;
     while (hits < MAX_HITS && random() < chance) hits++;
+    if (hits < MAX_HITS && chance > 0) extraHitMissed = true;
     return hits;
   };
 
@@ -382,6 +400,7 @@ export function resolveBattle(
     first_striker: attackerFirst ? 'attacker' : 'defender',
     attacker_hits: attackerHitsLanded,
     defender_hits: defenderHitsLanded,
+    extra_hit_missed: extraHitMissed,
     ...baseResult,
   };
 }

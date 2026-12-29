@@ -329,11 +329,16 @@ export type MissionOutcome = {
   chapter_mastered: { title: string; ability: { name: string; description: string; attack: number; defense: number } | null } | null;
   /** For a fight: the exchange, in the shape the battle arena draws. */
   battle: {
-    attacker: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean };
-    defender: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean };
+    attacker: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean; element: string | null };
+    defender: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean; element: string | null };
     first_striker: BattleResult['first_striker'];
     attacker_hits: number;
     defender_hits: number;
+    attacker_hit_damage: number;
+    defender_hit_damage: number;
+    extra_hit_missed: boolean;
+    attacker_element_multiplier: number;
+    defender_element_multiplier: number;
     damage_dealt: number;
     damage_to_attacker: number;
   } | null;
@@ -387,14 +392,21 @@ export async function playMission(db: D1Database, characterId: string, missionId
         attacker: {
           gamertag: character.gamertag ?? 'You', health_before: me.current_health,
           health_after: r.attacker_health_after, max_health: me.max_health, killed: r.attacker_killed,
+          element: me.element,
         },
         defender: {
           gamertag: boss.name, health_before: enemy.current_health,
           health_after: r.defender_health_after, max_health: enemy.max_health, killed: r.defender_killed,
+          element: enemy.element,
         },
         first_striker: r.first_striker,
         attacker_hits: r.attacker_hits,
         defender_hits: r.defender_hits,
+        attacker_hit_damage: r.attacker_hit_damage,
+        defender_hit_damage: r.defender_hit_damage,
+        extra_hit_missed: r.extra_hit_missed,
+        attacker_element_multiplier: r.attacker_element_multiplier,
+        defender_element_multiplier: r.defender_element_multiplier,
         damage_dealt: r.damage_dealt,
         damage_to_attacker: r.damage_to_attacker,
       };
