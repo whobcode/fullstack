@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --test-scheduled --config wrangler.jsonc",
+    "build": "npm run types && npm run typecheck",
     "deploy": "wrangler deploy --config wrangler.jsonc",
     "types": "wrangler types --config wrangler.jsonc",
     "typecheck": "tsc --noEmit",
