@@ -18,7 +18,7 @@ Open http://localhost:8787. Local D1 and R2 data live in `.wrangler/`.
 
 ## Deploy
 
-Merging to `main` deploys it: Cloudflare Workers Builds runs `npm run deploy` in this folder, and `.github/workflows/migrate.yml` applies any new migration. To do it by hand, `npm run db:migrate:remote`, then `npm run deploy`.
+Merging to `main` deploys it: Cloudflare Workers Builds runs `npm run build` and then `npm run deploy` in this folder (the build only checks types, so a mistake stops the deploy), and `.github/workflows/migrate.yml` applies any new migration. To do it by hand, `npm run db:migrate:remote`, then `npm run deploy`.
 
 The scripts pass `--config wrangler.jsonc` on purpose. After the game is built, wrangler finds the game's build config one folder up and refuses to guess between the two.
 
