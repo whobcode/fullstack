@@ -9,6 +9,7 @@ import { firstAccessSchema, customizeCharacterSchema } from '../shared/schemas/g
 import { MAX_LEVEL, getTotalStatPointsForLevel, getAllLevelAchievementsUpTo, getXpForLevel } from '../core/leveling';
 import { BASE_STATS, CHARACTER_CLASSES } from '../core/classes';
 import { ELEMENTS, ELEMENTLESS_CLASS, canHoldElement, elementForClass } from '../core/elements';
+import { ElementChoiceError, pendingChoices, settleChoice } from '../core/element-choice';
 import { regenUserCharacters } from '../core/regen';
 import { formerOwner } from '../core/social-account';
 import story from './story';
@@ -1172,6 +1173,22 @@ game.get('/achievements/:characterId', async (c) => {
 // ============================================================================
 // MAX LEVEL INFO
 // ============================================================================
+
+// The element and class choice for characters made before elements existed.
+game.get('/element-choice', async (c) => {
+  return c.json({ data: await pendingChoices(c.env.DB, c.get('user').id) });
+});
+
+game.post('/element-choice', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { characterId?: unknown; class?: unknown; element?: unknown } | null;
+  if (typeof body?.characterId !== 'string') return c.json({ error: 'Choose a character.' }, 400);
+  try {
+    return c.json({ data: await settleChoice(c.env.DB, c.get('user').id, body.characterId, { class: body.class, element: body.element ?? null }) });
+  } catch (e) {
+    if (e instanceof ElementChoiceError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
+});
 
 // Get game constants
 game.get('/constants', async (c) => {
