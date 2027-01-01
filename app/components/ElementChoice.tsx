@@ -85,7 +85,7 @@ function ChoiceDialog({ character: ch, left, onDone }: { character: Pending; lef
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
       <div
         role="dialog" aria-modal="true" aria-labelledby="element-choice-title"
-        className="shade-fade-in w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-shade-black-900 border border-fuchsia-800/60 rounded-t-2xl sm:rounded-2xl p-5 space-y-4"
+        className="shade-fade-in w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain bg-shade-black-900 border border-fuchsia-800/60 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4"
       >
         <div>
           <h2 id="element-choice-title" ref={heading} tabIndex={-1} className="text-2xl font-bold neon-text focus:outline-none">
@@ -104,7 +104,7 @@ function ChoiceDialog({ character: ch, left, onDone }: { character: Pending; lef
               {ELEMENTS.map((e) => (
                 <button
                   key={e.id} type="button" onClick={() => setElement(e.id)} aria-pressed={chosen === e.id}
-                  className={`py-2 rounded-lg border text-sm transition-colors focus-visible:outline-2 focus-visible:outline-fuchsia-400 ${
+                  className={`min-h-14 py-2 rounded-lg border text-sm transition-colors focus-visible:outline-2 focus-visible:outline-fuchsia-400 ${
                     chosen === e.id ? "border-fuchsia-400 bg-fuchsia-900/40 text-white" : "border-white/10 bg-black/40 text-shade-red-200 hover:border-fuchsia-600/70"
                   }`}
                 >
@@ -119,7 +119,7 @@ function ChoiceDialog({ character: ch, left, onDone }: { character: Pending; lef
           <label htmlFor="element-choice-class" className="block text-sm font-bold text-shade-red-100 mb-2">Class</label>
           <select
             id="element-choice-class" value={cls} onChange={(e) => setCls(e.target.value)}
-            className="w-full p-2 rounded-lg bg-shade-black-950 border border-shade-red-800/50 text-shade-red-100 focus:outline-none focus:ring-2 focus:ring-shade-red-500"
+            className="w-full min-h-11 p-2 rounded-lg text-base bg-shade-black-950 border border-shade-red-800/50 text-shade-red-100 focus:outline-none focus:ring-2 focus:ring-shade-red-500"
           >
             {CLASSES.map((c) => <option key={c.id} value={c.id}>{c.label}{c.id === ch.class ? " (now)" : ""}</option>)}
           </select>
@@ -139,7 +139,7 @@ function ChoiceDialog({ character: ch, left, onDone }: { character: Pending; lef
           <p className="text-xs text-shade-ash">{left > 0 ? `${left} more ${left === 1 ? "character" : "characters"} after this` : ""}</p>
           <button
             type="button" onClick={save} disabled={busy} aria-busy={busy}
-            className="px-5 py-2.5 rounded-lg font-bold text-white bg-gradient-to-r from-fuchsia-800 to-fuchsia-600 hover:from-fuchsia-700 hover:to-fuchsia-500 active:scale-[.97] transition-transform aria-busy:cursor-progress"
+            className="min-h-11 px-5 py-2.5 rounded-lg font-bold text-white bg-gradient-to-r from-fuchsia-800 to-fuchsia-600 hover:from-fuchsia-700 hover:to-fuchsia-500 active:scale-[.97] transition-transform aria-busy:cursor-progress"
           >
             {busy ? "Saving…" : unchanged ? (ch.element ? `Keep ${label(ch.element)}` : "Keep as it is") : changing ? "Change class and save" : `Choose ${label(chosen)}`}
           </button>

@@ -340,7 +340,7 @@ export function BattleArena({
           <button
             type="button"
             onClick={(ev) => { ev.stopPropagation(); setRun((r) => r + 1); }}
-            className="mt-1 text-[11px] text-shade-red-400 hover:underline"
+            className="mt-1 min-h-11 px-3 py-2 text-xs text-shade-red-300 hover:underline"
           >
             ↻ Replay
           </button>
