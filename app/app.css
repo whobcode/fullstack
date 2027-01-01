@@ -1030,6 +1030,42 @@ body {
   100% { box-shadow: 0 0 0 16px rgba(251, 191, 36, 0); opacity: 1; }
 }
 
+/* Story Mode pictures: the camera drifts slowly across each one. Four drifts,
+   so pictures side by side never move alike. Transform only. */
+.shade-kenburns {
+  transform-origin: center;
+  animation: 16s ease-in-out infinite alternate both;
+  will-change: transform;
+}
+.shade-kenburns-0 { animation-name: shade-kb-0; }
+.shade-kenburns-1 { animation-name: shade-kb-1; }
+.shade-kenburns-2 { animation-name: shade-kb-2; }
+.shade-kenburns-3 { animation-name: shade-kb-3; }
+.shade-paused { animation-play-state: paused; }
+@keyframes shade-kb-0 { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.16) translate(-3%, -2%); } }
+@keyframes shade-kb-1 { from { transform: scale(1.16) translate(3%, 1%); } to { transform: scale(1.06) translate(-1%, -1%); } }
+@keyframes shade-kb-2 { from { transform: scale(1.08) translate(-2%, 2%); } to { transform: scale(1.18) translate(2%, -1%); } }
+@keyframes shade-kb-3 { from { transform: scale(1.14) translate(0, -3%); } to { transform: scale(1.06) translate(0, 1%); } }
+
+/* Motes of the reader's element rising through a picture. */
+.shade-motes span {
+  position: absolute;
+  left: var(--x);
+  bottom: -8px;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 9999px;
+  background: var(--c);
+  box-shadow: 0 0 8px 2px var(--c);
+  opacity: 0;
+  animation: shade-mote var(--d) linear var(--delay) infinite;
+}
+@keyframes shade-mote {
+  0%   { transform: translate(0, 0); opacity: 0; }
+  15%  { opacity: .85; }
+  100% { transform: translate(18px, -260px); opacity: 0; }
+}
+
 /* A pulsing/flickering glow is an accessibility problem, not just a taste one.
    Global on purpose: these animations only exist in the game. */
 @media (prefers-reduced-motion: reduce) {
@@ -1038,8 +1074,12 @@ body {
   .breathing-glow,
   .shade-fade-in,
   .shade-story-reveal,
-  .shade-learned {
+  .shade-learned,
+  .shade-kenburns {
     animation: none;
+  }
+  .shade-motes {
+    display: none;
   }
   .shade-pop {
     display: none;

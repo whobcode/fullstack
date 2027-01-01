@@ -6,6 +6,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { EnergyMeter } from "../components/EnergyMeter";
 import { StorySidePicker } from "../components/StorySidePicker";
 import { chapterLabel, partLabel, sideName, type StoryChapter, type StoryCharacter, type StoryPart } from "../lib/story";
+import { chapterPictures } from "../lib/storyPictures";
 
 type StoryData = { character: StoryCharacter; parts: StoryPart[]; chapters: StoryChapter[] };
 
@@ -112,8 +113,11 @@ function PartSection({ part, chapters, character, current, startOpen, onSide }: 
 
 function ChapterCard({ chapter: ch, current }: { chapter: StoryChapter; current: boolean }) {
   const pct = ch.missions_total ? (ch.missions_mastered / ch.missions_total) * 100 : 0;
+  // The chapter's first picture from the book, once it's open.
+  const cover = ch.locked ? null : chapterPictures(ch.library_url)[0];
   const body = (
-    <>
+    <div className="flex gap-4">
+      <div className="flex-1 min-w-0">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="font-bold text-lg text-shade-red-100 min-w-0">
           {ch.chapter_number > 0 && (
@@ -134,7 +138,14 @@ function ChapterCard({ chapter: ch, current }: { chapter: StoryChapter; current:
         {ch.fights > 0 && <span>⚔️ {ch.fights === 1 ? "1 fight" : `${ch.fights} fights`}</span>}
         {ch.ability && <span className={ch.completed ? "text-amber-300" : ""}>{ch.completed ? "Learned" : "Teaches"} {ch.ability.name}</span>}
       </div>
-    </>
+      </div>
+      {cover && (
+        <img
+          src={cover.src} alt="" loading="lazy" decoding="async"
+          className="shrink-0 self-start w-20 h-20 sm:w-32 sm:h-24 rounded-lg object-cover border border-white/10"
+        />
+      )}
+    </div>
   );
 
   const box = "block p-4 rounded-xl border transition-all";
