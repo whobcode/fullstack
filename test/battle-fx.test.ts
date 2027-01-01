@@ -4,7 +4,7 @@ import {
   CHAIN_HIT, FINAL_BLOW_TAIL, FIRST_HIT, MISS, SIDE_SWITCH, START_DELAY, impactFeel, scheduleTimeline,
 } from "../app/lib/battleFx/feel";
 import { ARENA_BY_ELEMENT, ARENAS, ELEMENT_COLOR, arenaFor } from "../app/lib/battleFx/arena";
-import { BONES, points, pose, type RigState, type Vec } from "../app/lib/battleFx/rig";
+import { BONES, followPose, points, pose, type RigState, type Vec } from "../app/lib/battleFx/rig";
 import {
   AMBIENT_RATE, ParticlePool, emitDissolve, emitImpact, emitMiss, lightningPath, spawnAmbient,
 } from "../app/lib/battleFx/particles";
@@ -244,5 +244,86 @@ describe("lightning", () => {
 
   it("is the same bolt for the same seed", () => {
     expect(lightningPath(0, 0, 50, 50, mulberry32(7))).toEqual(lightningPath(0, 0, 50, 50, mulberry32(7)));
+  });
+});
+
+describe("smoother fighters", () => {
+  const moves: RigState[] = [
+    ...[0, 0.8, 1.6, 2.4, 3.2, 4, 4.8, 5.6].map((phase) => ({ ...base, walk: 1, phase })),
+    { ...base, cast: 1 },
+    { ...base, cast: 0.5, walk: 0.5, phase: 1 },
+    ...[0.2, 0.5, 0.7].map((lunge) => ({ ...base, lunge, walk: 0.3, phase: 2 })),
+  ];
+
+  it("keeps every bone its length while walking and channelling too", () => {
+    for (const s of moves) {
+      const p = pose(s);
+      for (const i of [0, 1] as const) {
+        expect(dist(p.hip, p.knees[i])).toBeCloseTo(BONES.thigh, 6);
+        expect(dist(p.knees[i], p.feet[i])).toBeCloseTo(BONES.shin, 6);
+        expect(dist(p.shoulder, p.elbows[i])).toBeCloseTo(BONES.upper, 6);
+        expect(dist(p.elbows[i], p.hands[i])).toBeCloseTo(BONES.fore, 6);
+      }
+      expect(dist(p.hands[0], p.tip)).toBeCloseTo(BONES.blade, 6);
+    }
+  });
+
+  it("keeps the feet planted while they stand and breathe", () => {
+    const a = pose({ ...base, t: 0.3 });
+    const b = pose({ ...base, t: 2.1 });
+    for (const i of [0, 1]) {
+      expect(a.feet[i].x).toBeCloseTo(b.feet[i].x, 2);
+      expect(Math.abs(a.feet[i].y)).toBeLessThan(0.01);
+    }
+  });
+
+  it("lifts one foot and then the other through a walk", () => {
+    const left = pose({ ...base, walk: 1, phase: 0 });
+    const right = pose({ ...base, walk: 1, phase: Math.PI });
+    expect(left.feet[0].y).toBeGreaterThan(left.feet[1].y);
+    expect(right.feet[1].y).toBeGreaterThan(right.feet[0].y);
+  });
+
+  it("raises the blade over the head to channel", () => {
+    const p = pose({ ...base, cast: 1 });
+    expect(p.tip.y).toBeGreaterThan(p.head.y);
+  });
+
+  it("carries the blade on past the hit before it returns to guard", () => {
+    const hit = pose({ ...base, lunge: 0.45 });
+    const through = pose({ ...base, lunge: 0.62 });
+    // On a slash the follow-through drives the point further down.
+    expect(Math.atan2(through.tip.y - through.hands[0].y, through.tip.x - through.hands[0].x))
+      .toBeLessThan(Math.atan2(hit.tip.y - hit.hands[0].y, hit.tip.x - hit.hands[0].x));
+  });
+
+  it("moves without jolts: nothing jumps between two close moments of a swing", () => {
+    // Speed builds and falls away: no step of the blade is more than a little
+    // faster than the one before it, so it never lurches from rest.
+    let prev = 0;
+    for (let l = 0; l < 0.99; l += 0.01) {
+      const a = pose({ ...base, lunge: l });
+      const b = pose({ ...base, lunge: l + 0.01 });
+      const step = dist(a.tip, b.tip);
+      expect(step).toBeLessThan(prev * 2 + 0.02);
+      expect(dist(a.head, b.head)).toBeLessThan(0.03);
+      prev = step;
+    }
+  });
+
+  it("lets each joint follow its target a beat behind, and arrive", () => {
+    const from = pose(base);
+    const to = pose({ ...base, lunge: 0.45 });
+    const mid = followPose(from, to, 1 / 60);
+    expect(dist(mid.tip, to.tip)).toBeLessThan(dist(from.tip, to.tip));
+    expect(dist(mid.tip, to.tip)).toBeGreaterThan(0);
+    // The back hand trails more than the blade does.
+    const lagTip = dist(mid.tip, to.tip) / (dist(from.tip, to.tip) || 1);
+    const lagBack = dist(mid.hands[1], to.hands[1]) / (dist(from.hands[1], to.hands[1]) || 1);
+    expect(lagBack).toBeGreaterThan(lagTip);
+    let p = from;
+    for (let i = 0; i < 120; i++) p = followPose(p, to, 1 / 60);
+    expect(dist(p.tip, to.tip)).toBeLessThan(1e-3);
+    expect(followPose(from, to, 0)).toBe(from);
   });
 });

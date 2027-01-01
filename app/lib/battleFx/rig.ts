@@ -34,6 +34,12 @@ export type RigState = {
   ko: number;
   /** Health left, 0 to 1. Low health slumps the stance and deepens the breathing. */
   hp: number;
+  /** How much of a walk is in the stride, 0 standing to 1 walking. For story scenes. */
+  walk?: number;
+  /** Where in the walk cycle, in radians: one full turn is two steps. */
+  phase?: number;
+  /** Channelling their element, 0 to 1: blade raised high, the free hand held out. */
+  cast?: number;
 };
 
 export type Pose = {
@@ -56,8 +62,11 @@ export type Pose = {
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const easeOut = (x: number) => 1 - (1 - x) * (1 - x) * (1 - x);
-const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const easeIn = (x: number) => x * x * x;
+/** Smooth in and out with no jolt at either end: the curve every move is built on. */
+const smoother = (x: number) => { const t = clamp01(x); return t * t * t * (t * (t * 6 - 15) + 10); };
+/** 0 outside [a, b], rising smoothly to 1 at the middle and back to 0. */
+const bell = (x: number, a: number, b: number) => (x <= a || x >= b ? 0 : Math.sin(Math.PI * smoother((x - a) / (b - a))));
 
 const add = (p: Vec, len: number, a: number): Vec => ({ x: p.x + len * Math.cos(a), y: p.y + len * Math.sin(a) });
 
@@ -67,62 +76,92 @@ const SLASH_WIND = { upper: 2.1, fore: 2.55, blade: 2.0 };
 const SLASH_HIT = { upper: -0.45, fore: -0.55, blade: -0.95 };
 const THRUST_WIND = { upper: -2.5, fore: -2.95, blade: 0.15 };
 const THRUST_HIT = { upper: 0.02, fore: 0.0, blade: 0.0 };
+const CAST = { upper: 1.75, fore: 1.45, blade: 1.5 };
+const CARRY = { upper: -1.35, fore: -0.35, blade: 0.35 };
+
+// Where the feet stand at rest, from the point under the fighter.
+const STANCE = { front: 0.16, back: -0.15 };
+
+/**
+ * The attack in phases that blend into each other rather than cut: a wind-up
+ * that pulls back, a fast strike that lands at 0.42 and holds through 0.52,
+ * the blade carrying on past the hit (follow-through), then an unhurried
+ * return to guard. Every phase is eased, so the motion never jolts.
+ */
+function attackCurve(p: number) {
+  const windup = p < 0.24 ? smoother(p / 0.24) : 1 - smoother((p - 0.24) / 0.15);
+  // The strike accelerates out of the wind-up rather than starting at full speed.
+  const strike = p < 0.24 ? 0 : p < 0.42 ? smoother((p - 0.24) / 0.18) : p < 0.52 ? 1 : 1 - smoother((p - 0.52) / 0.48);
+  const advance = strike;
+  const follow = bell(p, 0.45, 0.86);
+  return { windup: Math.max(0, windup), swing: strike, advance, follow };
+}
 
 export function pose(s: RigState): Pose {
   let windup = 0;
   let swing = 0;
   let advance = 0;
-  if (s.lunge >= 0) {
-    const p = clamp01(s.lunge);
-    if (p < 0.25) {
-      windup = easeOut(p / 0.25);
-    } else if (p < 0.45) {
-      const q = easeOut((p - 0.25) / 0.2);
-      windup = 1 - q;
-      swing = q;
-      advance = q;
-    } else {
-      const q = easeInOut((p - 0.45) / 0.55);
-      swing = 1 - q;
-      advance = 1 - q;
-    }
-  }
+  let follow = 0;
+  if (s.lunge >= 0) ({ windup, swing, advance, follow } = attackCurve(clamp01(s.lunge)));
 
   const weak = 1 - clamp01(s.hp);
   const breathe = Math.sin((s.t * 2 * Math.PI) / (2.6 + weak)) * (1 + weak * 1.2);
   const recoil = clamp01(s.recoil);
   const dodge = clamp01(s.dodge);
+  const walk = clamp01(s.walk ?? 0);
+  const phase = s.phase ?? 0;
+  const cast = clamp01(s.cast ?? 0);
+  const still = 1 - walk;
 
-  const rx = -0.12 * recoil - 0.2 * dodge;
-  const hip: Vec = { x: rx, y: 0.46 - 0.035 * swing - 0.006 * breathe - 0.04 * weak };
+  // Weight shifts slowly from foot to foot while they wait, as a person's does.
+  const sway = Math.sin(s.t * 1.15) * 0.012 * still * (1 - swing);
+  const bob = walk * 0.018 * (1 - Math.cos(2 * phase)) * 0.5;
+  const rx = -0.12 * recoil - 0.2 * dodge + 0.05 * swing + sway + 0.02 * walk;
+  const hip: Vec = { x: rx, y: 0.43 - 0.04 * swing - 0.006 * breathe - 0.035 * weak - 0.02 * cast + bob };
 
-  // Legs: angles from straight down, positive swings the foot forward.
-  const stride = 0.22 + 0.3 * swing + 0.1 * dodge;
-  const thigh = [stride, -0.3 - 0.18 * swing - 0.1 * dodge];
-  const bend = [0.15 + 0.1 * swing, 0.32];
-  const legs = [0, 1].map((i) => {
-    const knee: Vec = { x: hip.x + BONES.thigh * Math.sin(thigh[i]), y: hip.y - BONES.thigh * Math.cos(thigh[i]) };
-    const a = thigh[i] - bend[i];
-    const foot: Vec = { x: knee.x + BONES.shin * Math.sin(a), y: knee.y - BONES.shin * Math.cos(a) };
-    return { knee, foot };
+  // Feet are planted targets and the knees are solved to reach them, so a foot
+  // never slides: it stays put or it takes a step.
+  const stepLift = 0.05 * bell(s.lunge >= 0 ? clamp01(s.lunge) : 0, 0.2, 0.5);
+  const hop = 0.04 * Math.sin(Math.PI * dodge);
+  const feetTarget = [0, 1].map((i) => {
+    const rest = i === 0 ? STANCE.front : STANCE.back;
+    const gait = walk * 0.15 * Math.sin(phase + i * Math.PI);
+    const lift = walk * 0.055 * Math.max(0, Math.cos(phase + i * Math.PI)) + (i === 0 ? stepLift : 0) + hop;
+    const x = rest * (1 - 0.75 * walk) + gait + (i === 0 ? 0.15 * swing : -0.02 * swing) - 0.1 * dodge - 0.03 * recoil;
+    return { x, y: lift };
   });
+  const legs = feetTarget.map((f) => reach(hip, f));
 
   // Torso lean from vertical, positive leans forward.
-  const lean = 0.08 + 0.28 * swing - 0.2 * windup - 0.4 * recoil - 0.3 * dodge + 0.15 * weak + 0.02 * breathe;
+  const lean = 0.08 + 0.3 * swing - 0.22 * windup - 0.4 * recoil - 0.3 * dodge + 0.15 * weak + 0.02 * breathe
+    + 0.1 * walk - 0.12 * cast + 0.06 * follow;
   const torsoLen = BONES.torso * (1 + 0.012 * breathe);
   const chest: Vec = { x: hip.x + torsoLen * Math.sin(lean), y: hip.y + torsoLen * Math.cos(lean) };
-  const headLean = lean * 0.7 - 0.25 * recoil;
+  // The head trails the body a little, then catches up: it reads as weight.
+  const headLean = lean * 0.65 - 0.25 * recoil + 0.08 * windup - 0.05 * follow;
   const neck: Vec = { x: chest.x + BONES.neck * Math.sin(headLean), y: chest.y + BONES.neck * Math.cos(headLean) };
   const head: Vec = { x: neck.x + BONES.head * Math.sin(headLean), y: neck.y + BONES.head * Math.cos(headLean) };
-  const shoulder: Vec = { x: hip.x + (chest.x - hip.x) * 0.92, y: hip.y + (chest.y - hip.y) * 0.92 };
+  const shoulder: Vec = { x: hip.x + (chest.x - hip.x) * 0.92, y: hip.y + (chest.y - hip.y) * 0.92 + 0.004 * breathe };
 
   const wind = s.style === 1 ? THRUST_WIND : SLASH_WIND;
   const hit = s.style === 1 ? THRUST_HIT : SLASH_HIT;
-  const rest = 1 - windup - swing;
-  const mix = (k: "upper" | "fore" | "blade") => GUARD[k] * rest + wind[k] * windup + hit[k] * swing;
+  const rest = Math.max(0, 1 - windup - swing);
+  const idle = rest * (1 - cast) * still;
+  const carry = rest * walk * (1 - cast);
+  const mix = (k: "upper" | "fore" | "blade") => GUARD[k] * idle + CARRY[k] * carry + CAST[k] * rest * cast + wind[k] * windup + hit[k] * swing;
   const flail = recoil * 0.9 + dodge * 0.4;
-  const a0 = { upper: mix("upper") + flail * 0.5, fore: mix("fore") + flail * 0.7, blade: mix("blade") + flail * 0.6 };
-  const a1 = { upper: -1.95 + 0.6 * swing - 1.1 * flail + 0.03 * breathe, fore: -1.2 + 0.5 * swing - 1.2 * flail };
+  const swingArm = walk * 0.28 * Math.sin(phase) * rest;
+  const guardBob = 0.04 * breathe * idle;
+  const through = (s.style === 1 ? -0.15 : -0.55) * follow;
+  const a0 = {
+    upper: mix("upper") + flail * 0.5 + swingArm + guardBob,
+    fore: mix("fore") + flail * 0.7 + swingArm * 0.6,
+    blade: mix("blade") + flail * 0.6 + through,
+  };
+  const a1 = {
+    upper: (-1.95 + 0.6 * swing - 1.1 * flail + 0.03 * breathe) * (1 - cast) + 0.25 * cast - swingArm * 1.4,
+    fore: (-1.2 + 0.5 * swing - 1.2 * flail) * (1 - cast) + 0.1 * cast - swingArm,
+  };
 
   const elbow0 = add(shoulder, BONES.upper, a0.upper);
   const hand0 = add(elbow0, BONES.fore, a0.fore);
@@ -139,10 +178,19 @@ export function pose(s: RigState): Pose {
     hands: [hand0, hand1],
     tip,
     advance,
-    swinging: swing > 0.05 && s.lunge >= 0,
+    swinging: (swing > 0.05 || follow > 0.2) && s.lunge >= 0,
   };
 
   return s.ko >= 0 ? knockout(out, clamp01(s.ko)) : out;
+}
+
+/** The knee and foot of a leg from the hip toward a foot target. Both bones keep their length. */
+function reach(hip: Vec, target: Vec): { knee: Vec; foot: Vec } {
+  const knee = kneeFor(hip, target);
+  const dx = target.x - knee.x;
+  const dy = target.y - knee.y;
+  const d = Math.hypot(dx, dy) || 1;
+  return { knee, foot: { x: knee.x + (dx / d) * BONES.shin, y: knee.y + (dy / d) * BONES.shin } };
 }
 
 /** Every point of a pose, for transforms and bounds. */
@@ -222,9 +270,45 @@ function kneeFor(hip: Vec, foot: Vec): Vec {
   const b = BONES.shin;
   const dx = foot.x - hip.x;
   const dy = foot.y - hip.y;
-  const d = Math.max(1e-6, Math.min(Math.hypot(dx, dy), a + b - 1e-6));
-  const dir = { x: dx / d, y: dy / d };
+  const len = Math.max(1e-6, Math.hypot(dx, dy));
+  // Out of reach, the leg straightens toward the target; the direction stays a unit vector either way.
+  const d = Math.min(len, a + b - 1e-6);
+  const dir = { x: dx / len, y: dy / len };
   const cosA = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d)));
   const sinA = Math.sqrt(1 - cosA * cosA);
   return { x: hip.x + a * (dir.x * cosA - dir.y * sinA), y: hip.y + a * (dir.y * cosA + dir.x * sinA) };
+}
+
+/**
+ * How fast each joint catches up with the pose it is aiming for, per second.
+ * The body leads and the extremities follow a beat behind it (the back arm and
+ * the head most of all), which is the overlap that makes a move read as one
+ * fluid motion rather than a string of poses. Feet stay tight, or they'd slide.
+ */
+const FOLLOW = {
+  hip: 34, chest: 26, neck: 22, head: 18, shoulder: 26,
+  knees: [34, 34], feet: [60, 60], elbows: [30, 16], hands: [36, 13], tip: 40,
+} as const;
+
+/** One frame of following: each joint moves part of the way from `shown` toward `target`. */
+export function followPose(shown: Pose, target: Pose, dt: number): Pose {
+  if (dt <= 0) return shown;
+  const k = (rate: number) => 1 - Math.exp(-rate * dt);
+  const mv = (a: Vec, b: Vec, rate: number): Vec => {
+    const t = k(rate);
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  };
+  return {
+    ...target,
+    hip: mv(shown.hip, target.hip, FOLLOW.hip),
+    chest: mv(shown.chest, target.chest, FOLLOW.chest),
+    neck: mv(shown.neck, target.neck, FOLLOW.neck),
+    head: mv(shown.head, target.head, FOLLOW.head),
+    shoulder: mv(shown.shoulder, target.shoulder, FOLLOW.shoulder),
+    knees: [mv(shown.knees[0], target.knees[0], FOLLOW.knees[0]), mv(shown.knees[1], target.knees[1], FOLLOW.knees[1])],
+    feet: [mv(shown.feet[0], target.feet[0], FOLLOW.feet[0]), mv(shown.feet[1], target.feet[1], FOLLOW.feet[1])],
+    elbows: [mv(shown.elbows[0], target.elbows[0], FOLLOW.elbows[0]), mv(shown.elbows[1], target.elbows[1], FOLLOW.elbows[1])],
+    hands: [mv(shown.hands[0], target.hands[0], FOLLOW.hands[0]), mv(shown.hands[1], target.hands[1], FOLLOW.hands[1])],
+    tip: mv(shown.tip, target.tip, FOLLOW.tip),
+  };
 }

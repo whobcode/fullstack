@@ -15,7 +15,8 @@ import { HP_PER_POINT } from './stat-points';
 import { statGainFromPoints } from './abilities';
 import { BASE_STATS } from './classes';
 import { getCharacterBattleStats } from './battle';
-import { isElement } from './elements';
+import { elementForClass, isElement } from './elements';
+import { masteryFor, type Mastery } from './mastery';
 import { checkForLevelUp, getTotalStatPointsForLevel, getXpForLevel } from './leveling';
 import { applyResourceRegeneration } from './regen';
 import { resolveBattle, type BattleResult, type CharacterBattleStats } from './storm8-battle-engine';
@@ -258,13 +259,15 @@ export type StoryCharacter = {
   max_health: number;
   last_energy_regen: string | null;
   story_side: StorySide | null;
+  class: string | null;
+  element: string | null;
 };
 
 /** Everything about the story as one character has it. Regenerate the character first. */
 export async function loadStory(db: D1Database, characterId: string) {
   const [character, chapters, missions] = await db.batch([
     db.prepare(`
-      SELECT id, gamertag, level, xp, current_energy, max_energy, current_health, max_health, last_energy_regen, story_side
+      SELECT id, gamertag, level, xp, current_energy, max_energy, current_health, max_health, last_energy_regen, story_side, class, element
       FROM characters WHERE id = ?
     `).bind(characterId),
     db.prepare(`
@@ -329,7 +332,7 @@ export type MissionOutcome = {
   chapter_mastered: { title: string; ability: { name: string; description: string; attack: number; defense: number } | null } | null;
   /** For a fight: the exchange, in the shape the battle arena draws. */
   battle: {
-    attacker: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean; element: string | null };
+    attacker: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean; element: string | null; mastery: Mastery | null };
     defender: { gamertag: string; health_before: number; health_after: number; max_health: number; killed: boolean; element: string | null };
     first_striker: BattleResult['first_striker'];
     attacker_hits: number;
@@ -393,6 +396,7 @@ export async function playMission(db: D1Database, characterId: string, missionId
           gamertag: character.gamertag ?? 'You', health_before: me.current_health,
           health_after: r.attacker_health_after, max_health: me.max_health, killed: r.attacker_killed,
           element: me.element,
+          mastery: masteryFor(me.id, me.element),
         },
         defender: {
           gamertag: boss.name, health_before: enemy.current_health,
@@ -500,4 +504,10 @@ export async function playMission(db: D1Database, characterId: string, missionId
       battle,
     };
   }
+}
+
+/** What a character conjures, as the story's scenes draw it: NULL for a kies warrior. */
+export function storyElement(ch: Pick<StoryCharacter, 'id' | 'class' | 'element'>) {
+  const element = elementForClass(ch.class, ch.element);
+  return { element, mastery: masteryFor(ch.id, element) };
 }

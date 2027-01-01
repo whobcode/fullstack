@@ -10,7 +10,7 @@ import { actingCharId } from '../core/acting-character';
 import { applyResourceRegeneration } from '../core/regen';
 import {
   STORY_PARTS, StoryError, chapterLock, chapterXpBudget, chooseSide, energyOf, isMastered, loadStory, missionOpen, needsSide,
-  parseBoss, playMission, xpPerRun, type StoryChapter, type StoryCharacter, type StoryMission,
+  parseBoss, playMission, storyElement, xpPerRun, type StoryChapter, type StoryCharacter, type StoryMission,
 } from '../core/story';
 
 type App = { Bindings: Bindings; Variables: { user: AuthenticatedUser } };
@@ -35,7 +35,7 @@ async function storyFor(c: Context<App>) {
 
 const characterView = (ch: Awaited<ReturnType<typeof storyFor>>['character']) => ({
   id: ch.id, gamertag: ch.gamertag, level: ch.level, health: ch.current_health, max_health: ch.max_health,
-  energy: energyOf(ch), side: ch.story_side,
+  energy: energyOf(ch), side: ch.story_side, ...storyElement(ch),
 });
 
 function chapterView(ch: StoryChapter, chapters: StoryChapter[], missions: StoryMission[], { level, story_side }: Pick<StoryCharacter, 'level' | 'story_side'>) {

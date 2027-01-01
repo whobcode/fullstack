@@ -11,6 +11,8 @@ export type Combatant = {
   max_health: number;
   killed?: boolean;
   element?: string | null;
+  /** A refinement past the element, drawn but not scored: "ice" for Caspian's water. */
+  mastery?: string | null;
 };
 
 export type BattleData = {
@@ -65,11 +67,12 @@ function prefersReducedMotion() {
 const ratio = (hp: number, max: number) => (max > 0 ? Math.max(0, Math.min(1, hp / max)) : 0);
 
 function FighterInfo({
-  name, avatar, hp, maxHp, defeated, role, element,
+  name, avatar, hp, maxHp, defeated, role, element, mastery,
 }: {
-  name: string; avatar?: string | null; hp: number; maxHp: number; defeated?: boolean; role: string; element?: string | null;
+  name: string; avatar?: string | null; hp: number; maxHp: number; defeated?: boolean; role: string; element?: string | null; mastery?: string | null;
 }) {
   const el = element && ELEMENT_LABEL[element];
+  const iceWeaver = mastery === "ice" && element === "water";
   return (
     <div className="flex-1 text-center min-w-0">
       <p className="text-xs uppercase tracking-widest text-shade-red-400 mb-1">{role}</p>
@@ -79,7 +82,11 @@ function FighterInfo({
         )}
         <p className="font-bold text-shade-red-100 truncate">{name}</p>
       </div>
-      {el && <p className="text-[10px] uppercase tracking-wider text-amber-200/80">{el.glyph} {el.label}</p>}
+      {el && (
+        <p className="text-[10px] uppercase tracking-wider text-amber-200/80">
+          {el.glyph} {el.label}{iceWeaver && <span className="text-cyan-200"> · ❄️ Ice mastery</span>}
+        </p>
+      )}
       <div className="mt-2"><HpBar current={hp} max={maxHp} ghost /></div>
       <p className="text-xs text-shade-red-300 mt-1 tabular-nums">
         {Math.max(0, Math.round(hp)).toLocaleString()} / {maxHp.toLocaleString()} HP{defeated ? " 💀" : ""}
@@ -156,9 +163,9 @@ export function BattleArena({
     import("../lib/battleFx/stage").then(({ BattleStage }) => {
       if (cancelled) return;
       made = BattleStage.create(host, {
-        attacker: { element: battle.attacker.element, hp: ratio(battle.attacker.health_before, battle.attacker.max_health) },
-        defender: { element: battle.defender.element, hp: ratio(battle.defender.health_before, battle.defender.max_health) },
-        arena: arena ?? arenaFor(battle.defender.element, battle.attacker.element),
+        attacker: { element: battle.attacker.element, mastery: battle.attacker.mastery, hp: ratio(battle.attacker.health_before, battle.attacker.max_health) },
+        defender: { element: battle.defender.element, mastery: battle.defender.mastery, hp: ratio(battle.defender.health_before, battle.defender.max_health) },
+        arena: arena ?? arenaFor(battle.defender.element, battle.attacker.element, { attacker: battle.attacker.mastery, defender: battle.defender.mastery }),
         still: prefersReducedMotion(),
       });
       if (!made) { setStageFailed(true); return; }
@@ -285,6 +292,7 @@ export function BattleArena({
           name={battle.attacker.gamertag}
           avatar={attackerAvatar}
           element={battle.attacker.element}
+          mastery={battle.attacker.mastery}
           hp={hp.attacker}
           maxHp={battle.attacker.max_health}
           defeated={battle.attacker.killed && hp.attacker <= 0}
@@ -309,6 +317,7 @@ export function BattleArena({
           role={`Defender${battle.first_striker === "defender" ? " ⚡" : ""}`}
           name={battle.defender.gamertag}
           element={battle.defender.element}
+          mastery={battle.defender.mastery}
           hp={hp.defender}
           maxHp={battle.defender.max_health}
           defeated={battle.defender.killed && hp.defender <= 0}
