@@ -102,7 +102,7 @@ export function StoryScene({
         <button
           type="button"
           onClick={(ev) => { ev.stopPropagation(); setRun((r) => r + 1); }}
-          className="absolute bottom-1.5 right-2 text-[11px] text-shade-red-300/90 hover:underline shade-fade-in"
+          className="absolute bottom-0 right-0 min-h-11 px-3 py-2 text-xs text-shade-red-200 hover:underline shade-fade-in"
         >
           ↻ Replay
         </button>

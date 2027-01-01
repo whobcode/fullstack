@@ -69,6 +69,8 @@ type FighterState = {
   castHold: number;
   /** The sash at the neck: a short chain that swings and trails behind every move. */
   sash: { x: number; y: number; px: number; py: number }[];
+  /** Where the fighter stood when the sash last moved, so a lunge carries the sash with it rather than whipping it. */
+  sashRoot: number;
   /** Frost on a fighter that ice just hit, 0 to 1. */
   chill: number;
   breathAcc: number;
@@ -169,6 +171,8 @@ export class BattleStage {
   private bolts: Bolt[] = [];
   private rng: Rng;
   private ambAcc = 0;
+  /** Less weather on phones. */
+  private ambScale = 1;
 
   private fighters: Record<Side, FighterState>;
   /** The fighters on stage: both in a battle, one in a story scene. */
@@ -206,6 +210,17 @@ export class BattleStage {
     if (!fg) throw new Error("no 2d canvas");
     this.fg = fg;
     this.rng = mulberry32(opts.seed ?? (Math.random() * 2 ** 32) >>> 0);
+    // Phones: a small screen or a modest processor starts at lighter settings
+    // rather than waiting to stutter. Sharpness tops out at 1.5x pixels, and
+    // every burst and the weather use fewer particles.
+    const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { deviceMemory?: number }) : null;
+    const rect = host.getBoundingClientRect();
+    const modest = (nav?.hardwareConcurrency ?? 8) <= 4 || (nav?.deviceMemory ?? 8) <= 4;
+    if (rect.width < 480 || modest) {
+      this.maxDpr = 1.5;
+      this.fx.density = modest ? 0.6 : 0.8;
+      this.ambScale = modest ? 0.6 : 0.8;
+    }
     const def = opts.defender ?? { element: null, hp: 1 };
     this.fighters = {
       attacker: this.makeFighter("attacker", visualElement(opts.attacker.element, opts.attacker.mastery), 1, opts.attacker.hp),
@@ -248,7 +263,7 @@ export class BattleStage {
       dissolve: 0, down: 0, hp: clamp01(hp), hitFlash: 0, heat: 0, trail: [], auraAcc: 0, dissolveAcc: 0,
       pose: null as unknown as Pose, box: [0, 0, 0, 0],
       walk: 0, phase: 0, walkFrom: 0, walkTo: 0, walkT: 0, walkDur: 0, offsetX: 0, cast: 0, castHold: 0,
-      sash: [], chill: 0, breathAcc: 0,
+      sash: [], sashRoot: 0, chill: 0, breathAcc: 0,
     };
     f.pose = this.poseOf(f);
     return f;
@@ -475,6 +490,7 @@ export class BattleStage {
   private settleSash(f: FighterState) {
     const a = this.sashAnchor(f);
     const seg = this.size * SASH_SEG;
+    f.sashRoot = this.rootX(f);
     f.sash = Array.from({ length: SASH_NODES }, (_, i) => {
       const x = a.x - f.facing * seg * i * 0.6;
       const y = a.y + seg * i * 0.8;
@@ -495,6 +511,12 @@ export class BattleStage {
     const lift = -Math.max(0, Math.sin(t * 1.1 + 0.6)) * this.size * 1.2 * (gust > 1 ? 1 : 0.4);
     const grav = this.size * 5;
     const dt2 = dt * dt;
+    // The whole fighter sliding across the stage (a lunge, a walk) carries the
+    // sash along; only the body's own motion swings it.
+    const root = this.rootX(f);
+    const slide = (root - f.sashRoot) * (settling ? 1 : 0.85);
+    f.sashRoot = root;
+    for (const n of f.sash) { n.x += slide; n.px += slide; }
     f.sash[0] = { x: a.x, y: a.y, px: a.x, py: a.y };
     for (let i = 1; i < f.sash.length; i++) {
       const n = f.sash[i];
@@ -710,7 +732,7 @@ export class BattleStage {
     this.firePendingBursts();
     this.fx.step(dt);
     this.amb.step(dt);
-    this.ambAcc += dt * AMBIENT_RATE[this.opts.arena] * (this.lowQuality ? 0.6 : 1);
+    this.ambAcc += dt * AMBIENT_RATE[this.opts.arena] * (this.lowQuality ? 0.6 : 1) * this.ambScale;
     while (this.ambAcc >= 1) { this.ambAcc -= 1; spawnAmbient(this.amb, this.rng, this.opts.arena, this.w, this.h); }
 
     for (const b of this.bolts) {
