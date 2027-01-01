@@ -131,45 +131,7 @@ game.get('/slots', async (c) => {
   });
 });
 
-// Purchase a character slot
-const purchaseSlotSchema = z.object({
-  slotNumber: z.number().min(4).max(7),
-  transactionId: z.string().optional(), // For payment integration
-});
-
-game.post('/slots/purchase', zValidator('json', purchaseSlotSchema), async (c) => {
-  const user = c.get('user');
-  const { slotNumber, transactionId } = c.req.valid('json');
-  const db = c.env.DB;
-
-  // Check if slot is valid
-  if (!SLOT_PRICES[slotNumber]) {
-    return c.json({ error: 'Invalid slot number' }, 400);
-  }
-
-  // Check if slot already purchased
-  const existing = await db.prepare('SELECT id FROM character_slot_purchases WHERE user_id = ? AND slot_number = ?')
-    .bind(user.id, slotNumber).first();
-
-  if (existing) {
-    return c.json({ error: 'Slot already purchased' }, 400);
-  }
-
-  // Check if previous slots are purchased (must buy in order)
-  for (let i = 4; i < slotNumber; i++) {
-    const prevSlot = await db.prepare('SELECT id FROM character_slot_purchases WHERE user_id = ? AND slot_number = ?')
-      .bind(user.id, i).first();
-    if (!prevSlot) {
-      return c.json({ error: `Must purchase slot ${i} first` }, 400);
-    }
-  }
-
-  // Record the purchase (actual payment integration would go here)
-  await db.prepare('INSERT INTO character_slot_purchases (user_id, slot_number, price_paid, transaction_id) VALUES (?, ?, ?, ?)')
-    .bind(user.id, slotNumber, SLOT_PRICES[slotNumber], transactionId || null).run();
-
-  return c.json({ message: `Slot ${slotNumber} purchased successfully!`, price: SLOT_PRICES[slotNumber] });
-});
+// Slots are bought in payments.ts, which takes the money. Nothing here may grant one.
 
 // Create a new character in an available slot
 const createCharacterSchema = z

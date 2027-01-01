@@ -155,6 +155,14 @@ VITE_GOOGLE_CLIENT_ID = "1019646108586-eqejn0hqqee8bb097bg5bg6fudi49lit.apps.goo
 # owns the apex, an apex link lands on cftwit, which has no route for
 # /auth/magic-link, /reset-password or /api/auth/oauth/*.
 APP_URL = "https://shade.hwmnbn.me"
+# Square, for character slots 4 to 7. Same Square account and location as the 8hues
+# store. Both ids are public: the card form sends them to the browser. The access
+# token is a secret (npx wrangler secret put SQUARE_ACCESS_TOKEN). To test without real
+# money, put the sandbox app's own id, location and token, and
+# SQUARE_ENVIRONMENT=sandbox, in .dev.vars, which overrides these locally.
+SQUARE_APPLICATION_ID = "sq0idp-KxxnW_V67vCEiYilJkAbqA"
+SQUARE_LOCATION_ID = "LWAWY2X30ACFF"
+SQUARE_ENVIRONMENT = "production"
 # Game Configuration
 XP_RATE_PER_HOUR = 10
 DAILY_XP_CAP = 240 # 24 hours * 10 XP/hour

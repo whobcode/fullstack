@@ -5,6 +5,7 @@ import { syncHuesMembers } from "./hues-sync";
 import { matchNamesToSocial } from "./social-account";
 import { cullBotsForNewMembers } from "./bot-culls";
 import { runAutopilot } from "./autopilot";
+import { settleSlotPayments } from "./slot-payments";
 import { awardOfflineXp, trimOfflineXpLedger } from "./offline-xp";
 
 export async function handleScheduled(env: Bindings) {
@@ -39,6 +40,14 @@ export async function handleScheduled(env: Bindings) {
         if (n) console.log(`Autopilot: spent points for ${n} characters`);
     } catch (e) {
         console.error('Autopilot error:', e);
+    }
+
+    // Slots opened on a card hold whose charge never got an answer.
+    try {
+        const settled = await settleSlotPayments(env);
+        if (settled) console.log(`Slot payments: settled ${settled}`);
+    } catch (e) {
+        console.error('Slot payment error:', e);
     }
 
     const db = env.DB;
