@@ -69,10 +69,9 @@ level** (`getTotalStatPointsForLevel`). Spend them on the dashboard. Per point
 **Abilities grant stat points.** An ability's `attack_value` and `defense_value`
 count as that many points in ATK/DEF — +5 attack held ×10 is 50 points — so a
 point earned by levelling and a point bought in the store are worth the same.
-Because a stat point was never clan-multiplied, **equipment is no longer
-multiplied by clan size**: `equipment_attack`/`equipment_defense` are 0 and the
-"best per category" rule no longer applies, replaced by a straight
-`quantity × value` sum across everything owned.
+`equipment_attack`/`equipment_defense` are therefore 0 and the "best per
+category" rule no longer applies, replaced by a straight `quantity × value`
+sum across everything owned.
 
 Speed is excluded — ability speed already adds flat to the stat, which is what
 converting would have produced, only at double the rate. Health is excluded
@@ -113,7 +112,7 @@ to know about it.
 
 `resolveBattle()` (`workers/src/core/storm8-battle-engine.ts`):
 
-- **Effective power**: `attack_skill_points × level + equipment×clan + ATK (+ dragon DEF+SPD bonus)`, defense analogously. Equipment is floored at ×1 so abilities count even for solo players.
+- **Effective power**: `attack_skill_points × level + equipment + ATK (+ dragon DEF+SPD bonus)`, defense analogously.
 - **Mitigation damage**: roughly `attack² / (attack + defense)`, with ±15% variance and a minimum of 1 — defense reduces damage but never blocks it entirely, so every landed hit chips health.
 - **Speed = initiative + a chance of extra hits**: the faster fighter strikes first, and that hit always lands. Each extra hit (up to 5 in all) lands with chance `1 − slower_speed / faster_speed`, and the run stops at the first miss; then the slower one gets a single counterattack — *if still alive*. Twice as fast: 50% for a 2nd hit, 25% for a 3rd, about 6% for all five. Four times as fast: 75% for a 2nd, about 32% for all five. Equal speed: one hit each. The rolls come from the battle's seed, so a battle still replays exactly. A big speed lead can still kill before the opponent swings, but it is no longer certain.
 - **Kills**: bringing a target to 0 HP gives the winner +1 kill / +1 win and the loser +1 death / +1 loss (`bumpTrophies`, upsert). A defeated character stays at 0 HP (unattackable) until healed.
@@ -191,7 +190,6 @@ content (chapters, missions, bosses, abilities) in migrations 0039 and 0040.
 - **Comments** — every profile has a comment wall (`profile_comments`): `GET/POST /api/game/profile/:name/comments`, `DELETE /api/game/comments/:id`.
 - **Leaderboard** — `/shade/leaderboard`, top 25 by level → wins → kills.
 - **Hitlist** — players post bounties; killing the target claims it. A bounty attack resolves like any other fight: **the target strikes back**, so hunting one can get you killed. See **Globalling** below.
-- **Clan** — members multiply equipment power in battle.
 - **Ability shop** — two kinds of ability. `equipment` adds ATK/DEF and feeds
   the battle maths; `utility` never touches battle and is bought for its own
   effect. Any one ability stacks to **10** copies, enforced by the
@@ -326,7 +324,7 @@ All under `/api`. Game/battle routes require auth.
 | GET/POST | `/game/character/:gamertag/comments` | That character's comment wall |
 | GET | `/game/character/:gamertag/feed` | That character's battle feed |
 | POST | `/game/mentions/resolve` | Which `@handles` in a block of text are real |
-| GET/POST | `/storm8/clan`, `/clan/recruit`, `/storm8/abilities*` | Clan & equipment |
+| GET/POST | `/storm8/abilities*` | Equipment |
 | POST | `/game/character/allocate-points` | Spend stat points (HP×100, SPD×2, ATK/DEF +1% base) |
 | POST | `/game/character/respec` | Refund all points, reset to base |
 | POST | `/game/active-character`, `/game/defense-character` | Set playing-as / defender |

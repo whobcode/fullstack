@@ -5,7 +5,6 @@
  *
  * Key mechanics:
  * - Stat scaling: Attack/Defense contribution = skill_points × player_level
- * - Equipment multiplied across usable clan members (5 × level)
  * - Probabilistic outcomes with variance (higher stats = better odds, not guaranteed)
  * - Health threshold protection (26 HP for normal attacks, lifted for hitlist)
  * - Currency stealing from unbanked funds
@@ -37,12 +36,10 @@ export type CharacterBattleStats = {
   max_health: number;
   current_stamina: number;
 
-  // Equipment power (will be multiplied by usable clan members)
+  // Equipment power (flat; abilities now count as stat points instead, so
+  // the live stats builder sends 0 here).
   equipment_attack: number;
   equipment_defense: number;
-
-  // Usable clan members (5 × level)
-  usable_clan_members: number;
 
   // Economy. Only held currency matters here — banked currency is safe from
   // theft and lives in bank_accounts, not on the character.
@@ -96,7 +93,7 @@ function computeHit(attackValue: number, defenseValue: number): number {
 
 /**
  * Calculate total attack power using Storm8 formula:
- * Total Attack = (equipment_attack × usable_clan_members) + (attack_skill_points × level)
+ * Total Attack = equipment_attack + (attack_skill_points × level)
  */
 // Dragon classes are bruisers: they convert their defensive/mobility stats into
 // offense, so their damage scales off DEF + SPD on top of raw ATK.
@@ -108,8 +105,7 @@ function classAttackBonus(stats: CharacterBattleStats): number {
 }
 
 export function calculateAttackPower(stats: CharacterBattleStats): number {
-  // Equipment is wielded by you plus your clan; solo players still get it once.
-  const equipmentPower = stats.equipment_attack * Math.max(1, stats.usable_clan_members);
+  const equipmentPower = stats.equipment_attack;
   const skillPower = stats.attack_skill_points * stats.level;
   // The character's ATK stat contributes directly to attack power, plus any
   // class-specific bonus (dragons gain from DEF + SPD).
@@ -118,11 +114,10 @@ export function calculateAttackPower(stats: CharacterBattleStats): number {
 
 /**
  * Calculate total defense power using Storm8 formula:
- * Total Defense = (equipment_defense × usable_clan_members) + (defense_skill_points × level)
+ * Total Defense = equipment_defense + (defense_skill_points × level)
  */
 export function calculateDefensePower(stats: CharacterBattleStats): number {
-  // Equipment is wielded by you plus your clan; solo players still get it once.
-  const equipmentPower = stats.equipment_defense * Math.max(1, stats.usable_clan_members);
+  const equipmentPower = stats.equipment_defense;
   const skillPower = stats.defense_skill_points * stats.level;
   // The character's DEF stat contributes directly to defense power.
   return equipmentPower + skillPower + (stats.defense || 0);
@@ -429,30 +424,6 @@ export function calculateMaxStamina(staminaSkillPoints: number): number {
   return 5 + staminaSkillPoints;
 }
 
-/**
- * Determine clan member bracket based on total clan size
- * Returns the bracket number (4, 9, 14, 19, etc.)
- */
-export function getClanBracket(totalClanMembers: number): number {
-  const brackets = [4, 9, 14, 19, 24, 29, 34, 39, 44, 49, 54, 59, 64, 69, 74, 79, 84, 89, 94, 99];
-
-  for (const bracket of brackets) {
-    if (totalClanMembers <= bracket) {
-      return bracket;
-    }
-  }
-
-  // High level brackets "merge together"
-  return Math.ceil(totalClanMembers / 100) * 100;
-}
-
-/**
- * Check if two players can see/attack each other based on bracket
- */
-export function areInSameBracket(clanSize1: number, clanSize2: number): boolean {
-  return getClanBracket(clanSize1) === getClanBracket(clanSize2);
-}
-
 // ============================================================================
 // LEVEL-BASED BRACKET SYSTEM (25-level increments)
 // ============================================================================
@@ -543,15 +514,6 @@ export function getBaseAttackXp(defenderLevel: number, attackerWon: boolean): nu
 
   // Base XP scales with defender level
   return Math.floor(10 + (defenderLevel * 0.5));
-}
-
-/**
- * Calculate usable clan members in battle
- * Storm8 formula: 5 × level
- */
-export function calculateUsableClanMembers(level: number, totalClanMembers: number): number {
-  const maxUsable = 5 * level;
-  return Math.min(maxUsable, totalClanMembers);
 }
 
 /**

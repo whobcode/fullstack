@@ -232,7 +232,6 @@ export function bossStats(level: number, boss: Boss, abilityPoints: number): Cha
     current_stamina: 0,
     equipment_attack: 0,
     equipment_defense: 0,
-    usable_clan_members: 0,
     unbanked_currency: 0, // nothing to steal: the mission's reward is the reward
   };
 }

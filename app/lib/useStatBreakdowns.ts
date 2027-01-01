@@ -14,7 +14,6 @@ export type StatRow = {
 export type Breakdown = {
   character_id: string;
   level: number;
-  clan_multiplier: number;
   /** How many of the owner's characters are level 300. */
   max_level_characters: number;
   /** 1 + 1.0 per level-300 character, applied to ATK/HP/DEF. */

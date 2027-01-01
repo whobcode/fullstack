@@ -8,7 +8,7 @@ const fighter = (over: Partial<CharacterBattleStats> = {}): CharacterBattleStats
   attack: 40, defense: 30, speed: 20,
   attack_skill_points: 5, defense_skill_points: 5, health_skill_points: 5,
   current_health: 300, max_health: 300, current_stamina: 10,
-  equipment_attack: 0, equipment_defense: 0, usable_clan_members: 0, unbanked_currency: 1000,
+  equipment_attack: 0, equipment_defense: 0, unbanked_currency: 1000,
   ...over,
 });
 
