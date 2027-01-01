@@ -4,7 +4,6 @@ import { apiClient } from "../lib/api";
 import { useActiveCharacter } from "../lib/ActiveCharacterContext";
 import { CharacterFeed } from "../components/CharacterFeed";
 import { ProfileComments } from "../components/ProfileComments";
-import { ClanPanel } from "../components/ClanPanel";
 import type { Breakdown } from "../lib/useStatBreakdowns";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { CharacterAvatar, GenerateAvatarButton } from "../components/CharacterAvatar";
@@ -189,7 +188,6 @@ export default function CharacterDetailPage() {
               <p className="text-[11px] text-shade-ash mt-2">
                 Battle power — attack <span className="text-shade-red-200">{breakdown.attack_power.toLocaleString()}</span>,
                 defense <span className="text-shade-red-200">{breakdown.defense_power.toLocaleString()}</span>
-                {breakdown.clan_multiplier > 1 && <> · equipment ×{breakdown.clan_multiplier} from clan</>}
               </p>
             )}
           </div>
@@ -260,9 +258,6 @@ export default function CharacterDetailPage() {
         {notice && <p className="text-emerald-300 text-xs mt-2">{notice}</p>}
         {error && <p className="text-shade-red-500 text-xs mt-2">{error}</p>}
       </div>
-
-      {/* Clan size multiplies this character's equipment in battle. */}
-      <ClanPanel characterId={character.id} onUpdate={() => { load(); refresh(); }} />
 
       {/* Both are per character, so they belong on the character, not the account. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
