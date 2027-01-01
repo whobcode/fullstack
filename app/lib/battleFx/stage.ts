@@ -192,7 +192,7 @@ export class BattleStage {
     const c = document.createElement("canvas");
     c.className = "absolute inset-0 w-full h-full block";
     c.setAttribute("aria-hidden", "true");
-    this.host.prepend(c);
+    this.host.insertBefore(c, this.host.firstChild);
     this.canvas = c;
     this.gl = tryGl ? GlCompositor.create(c) : null;
     this.view = this.gl ? null : c.getContext("2d");
