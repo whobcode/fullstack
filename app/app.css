@@ -960,88 +960,12 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Battle arena: element bursts, floating damage, the trailing health bar.
-   Transforms and opacity only, so they stay smooth on phones. The arena's
-   lunges and shakes run through the Web Animations API in BattleArena.tsx and
-   are skipped outright under reduced motion.
+   Battle arena: floating damage and the trailing health bar. The fighters,
+   element effects and arena are drawn on a canvas by app/lib/battleFx, which
+   shows one still frame under reduced motion.
    --------------------------------------------------------------------------- */
 .shade-hp-ghost {
   transition: width 500ms ease 320ms;
-}
-
-.shade-fx {
-  --fx: #ffffff;
-  position: absolute;
-  inset: -14px;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.shade-fx-fire     { --fx: #ff6a1a; }
-.shade-fx-ice      { --fx: #8be9ff; }
-.shade-fx-water    { --fx: #2f8bff; }
-.shade-fx-earth    { --fx: #c08a4a; }
-.shade-fx-air      { --fx: #c8f7e8; }
-.shade-fx-energy   { --fx: #ffe14d; }
-.shade-fx-light    { --fx: #fff2a8; }
-.shade-fx-darkness { --fx: #9b4dff; }
-
-.shade-fx-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--fx) 85%, transparent) 0%, color-mix(in srgb, var(--fx) 35%, transparent) 45%, transparent 70%);
-  animation: shade-fx-ring 560ms ease-out forwards;
-}
-.shade-fx-none .shade-fx-ring {
-  /* No element: a bright slash across the target instead of a glow. */
-  inset: 46% -6px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, #fff 40%, #fff 60%, transparent);
-  transform: rotate(-35deg);
-  animation: shade-fx-slash 360ms ease-out forwards;
-}
-.shade-fx-spark {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 -3px;
-  border-radius: 9999px;
-  background: var(--fx);
-  box-shadow: 0 0 6px var(--fx);
-  animation: shade-fx-spark 560ms ease-out forwards;
-}
-.shade-fx-ice .shade-fx-spark,
-.shade-fx-earth .shade-fx-spark { border-radius: 1px; }
-.shade-fx-energy .shade-fx-spark { width: 3px; height: 10px; }
-.shade-fx-glyph {
-  position: relative;
-  font-size: 1.75rem;
-  animation: shade-fx-glyph 560ms ease-out forwards;
-}
-.shade-fx-strong .shade-fx-ring { inset: -10px; }
-.shade-fx-strong .shade-fx-glyph { font-size: 2.25rem; }
-
-@keyframes shade-fx-ring {
-  0%   { transform: scale(0.3); opacity: 0.95; }
-  100% { transform: scale(1.35); opacity: 0; }
-}
-@keyframes shade-fx-slash {
-  0%   { transform: rotate(-35deg) scaleX(0); opacity: 1; }
-  60%  { transform: rotate(-35deg) scaleX(1); opacity: 1; }
-  100% { transform: rotate(-35deg) scaleX(1); opacity: 0; }
-}
-@keyframes shade-fx-spark {
-  0%   { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1; }
-  100% { transform: rotate(var(--a)) translateY(-48px) scale(0.3); opacity: 0; }
-}
-@keyframes shade-fx-glyph {
-  0%   { transform: scale(0.4); opacity: 0; }
-  30%  { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(1); opacity: 0; }
 }
 
 .shade-pop {
@@ -1094,7 +1018,6 @@ body {
   .shade-fade-in {
     animation: none;
   }
-  .shade-fx,
   .shade-pop {
     display: none;
   }
