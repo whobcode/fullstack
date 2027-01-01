@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { arenaFor } from "../lib/battleFx/arena";
 import type { BattleStage } from "../lib/battleFx/stage";
 
@@ -30,8 +30,12 @@ export function sceneLength(mood: SceneMood) {
 }
 
 export function StoryScene({
-  element, mastery, mood, className = "h-40 sm:h-52", label,
-}: { element?: string | null; mastery?: string | null; mood: SceneMood; className?: string; label?: string }) {
+  element, mastery, mood, className = "h-40 sm:h-52", label, children,
+}: {
+  element?: string | null; mastery?: string | null; mood: SceneMood; className?: string; label?: string;
+  /** Set over the scene, such as a chapter's title on its banner. */
+  children?: ReactNode;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<BattleStage | null>(null);
   const timers = useRef<number[]>([]);
@@ -87,9 +91,10 @@ export function StoryScene({
       ref={host}
       onClick={done ? undefined : end}
       className={`relative rounded-md overflow-hidden bg-black select-none ${className}`}
-      role="img"
-      aria-label={label ?? "The scene, drawn"}
+      role={children ? undefined : "img"}
+      aria-label={children ? undefined : label ?? "The scene, drawn"}
     >
+      {children}
       {!done && (
         <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[10px] text-shade-ash/80 pointer-events-none">tap to skip</span>
       )}

@@ -76,23 +76,30 @@ export default function StoryChapterPage() {
   const { character, chapter, part, missions, next } = data;
   const choosing = part?.plays === null;
   const unspent = activeCharacter?.unspent_stat_points ?? 0;
+  // Where you are in the book, said plainly.
+  const place = [part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `you are ${sideName(part.plays)}`].filter(Boolean).join(", ");
 
   return (
     <div className="p-4 max-w-3xl mx-auto space-y-5">
       <Breadcrumb items={[...crumbs, { label: chapter.title }]} />
 
       <header className="space-y-3">
-        <div>
-          <p className="text-xs text-fuchsia-300 tracking-widest uppercase">
-            {[part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `You are ${sideName(part.plays)}`].filter(Boolean).join(" · ")}
-          </p>
-          <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
-        </div>
-        {!chapter.locked && (
+        {/* The chapter's title is set on its own ground: the live scene, with you standing in it. */}
+        {chapter.locked ? (
+          <div>
+            <p className="text-sm text-fuchsia-300">{place}</p>
+            <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
+          </div>
+        ) : (
           <StoryScene
-            mood="idle" element={character.element} mastery={character.mastery} className="h-28 sm:h-36"
+            mood="idle" element={character.element} mastery={character.mastery} className="h-48 sm:h-60 -mx-4 sm:mx-0 rounded-none sm:rounded-md"
             label={`${character.gamertag ?? "You"}, waiting on the ground of the chapter`}
-          />
+          >
+            <div className="absolute inset-x-0 bottom-0 pt-16 pb-4 px-4 sm:px-5 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none">
+              <p className="text-sm text-fuchsia-200/90">{place}</p>
+              <h1 className="text-3xl sm:text-4xl font-bold neon-text leading-tight text-balance">{chapter.title}</h1>
+            </div>
+          </StoryScene>
         )}
         {chapter.description && <p className="text-shade-red-200/90 leading-relaxed">{chapter.description}</p>}
         <div className="text-sm space-y-1">
