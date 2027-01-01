@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiClient } from "../lib/api";
 import { useActiveCharacter } from "../lib/ActiveCharacterContext";
@@ -7,6 +7,7 @@ import { BattleArena } from "../components/BattleArena";
 import { CharacterAvatar } from "../components/CharacterAvatar";
 import { EnergyMeter } from "../components/EnergyMeter";
 import { StorySidePicker } from "../components/StorySidePicker";
+import { StoryScene, sceneLength, type SceneMood } from "../components/StoryScene";
 import {
   abilityWorth, chapterLabel, partLabel, sideName, type MissionOutcome, type StoryChapter, type StoryCharacter, type StoryMission, type StoryPart,
 } from "../lib/story";
@@ -75,18 +76,31 @@ export default function StoryChapterPage() {
   const { character, chapter, part, missions, next } = data;
   const choosing = part?.plays === null;
   const unspent = activeCharacter?.unspent_stat_points ?? 0;
+  // Where you are in the book, said plainly.
+  const place = [part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `you are ${sideName(part.plays)}`].filter(Boolean).join(", ");
 
   return (
     <div className="p-4 max-w-3xl mx-auto space-y-5">
       <Breadcrumb items={[...crumbs, { label: chapter.title }]} />
 
       <header className="space-y-3">
-        <div>
-          <p className="text-xs text-fuchsia-300 tracking-widest uppercase">
-            {[part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `You are ${sideName(part.plays)}`].filter(Boolean).join(" · ")}
-          </p>
-          <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
-        </div>
+        {/* The chapter's title is set on its own ground: the live scene, with you standing in it. */}
+        {chapter.locked ? (
+          <div>
+            <p className="text-sm text-fuchsia-300">{place}</p>
+            <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
+          </div>
+        ) : (
+          <StoryScene
+            mood="idle" element={character.element} mastery={character.mastery} className="h-48 sm:h-60 -mx-4 sm:mx-0 rounded-none sm:rounded-md"
+            label={`${character.gamertag ?? "You"}, waiting on the ground of the chapter`}
+          >
+            <div className="absolute inset-x-0 bottom-0 pt-16 pb-4 px-4 sm:px-5 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none">
+              <p className="text-sm text-fuchsia-200/90">{place}</p>
+              <h1 className="text-3xl sm:text-4xl font-bold neon-text leading-tight text-balance">{chapter.title}</h1>
+            </div>
+          </StoryScene>
+        )}
         {chapter.description && <p className="text-shade-red-200/90 leading-relaxed">{chapter.description}</p>}
         <div className="text-sm space-y-1">
             {chapter.ability && (
@@ -132,6 +146,7 @@ export default function StoryChapterPage() {
                     mission={m} energy={character.energy.current} busy={busy} onPlay={() => play(m)}
                     outcome={outcome?.missionId === m.id ? outcome : null}
                     avatar={activeCharacter?.avatar_url} sheet={`/shade/character/${character.id}`} unspent={unspent}
+                    element={character.element} mastery={character.mastery}
                   />
                 </li>
               ))}
@@ -157,7 +172,7 @@ export default function StoryChapterPage() {
   );
 }
 
-function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet, unspent }: {
+function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet, unspent, element, mastery }: {
   mission: StoryMission;
   energy: number;
   busy: string | null;
@@ -166,6 +181,8 @@ function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet,
   avatar?: string | null;
   sheet: string;
   unspent: number;
+  element?: string | null;
+  mastery?: string | null;
 }) {
   if (!m.open) {
     return (
@@ -214,7 +231,9 @@ function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet,
 
       <div aria-live="polite">
         {outcome?.error && <p className="mt-3 text-sm text-shade-red-500">{outcome.error}</p>}
-        {outcome?.result && <Outcome key={outcome.key} result={outcome.result} avatar={avatar} sheet={sheet} unspent={unspent} />}
+        {outcome?.result && (
+          <Outcome key={outcome.key} result={outcome.result} avatar={avatar} sheet={sheet} unspent={unspent} element={element} mastery={mastery} />
+        )}
       </div>
     </article>
   );
@@ -235,7 +254,13 @@ function Mastery({ runs, of, mastered, fight }: { runs: number; of: number; mast
   );
 }
 
-function Outcome({ result: r, avatar, sheet, unspent }: { result: MissionOutcome; avatar?: string | null; sheet: string; unspent: number }) {
+function Outcome({ result: r, avatar, sheet, unspent, element, mastery }: {
+  result: MissionOutcome; avatar?: string | null; sheet: string; unspent: number; element?: string | null; mastery?: string | null;
+}) {
+  // A scene without a fight plays out on the stage first, and its words come in after it.
+  const mood: SceneMood = r.chapter_mastered ? "chapter" : r.mission.newly_mastered ? "mastered" : "scene";
+  const delay = r.battle ? 0 : Math.max(0, sceneLength(mood) - 900);
+  const reveal = (extra = 0) => ({ className: "shade-story-reveal", style: { "--reveal-delay": `${delay + extra}ms` } as CSSProperties });
   return (
     // On a phone the result sits straight in the card: a second box would squeeze the arena.
     <div className={`mt-4 pt-4 border-t space-y-3 sm:p-4 sm:rounded-lg sm:border ${
@@ -247,10 +272,15 @@ function Outcome({ result: r, avatar, sheet, unspent }: { result: MissionOutcome
           <div className="-mx-2 sm:mx-0"><BattleArena battle={r.battle} attackerAvatar={avatar} /></div>
         </>
       )}
-      {r.text && <p className="text-[15px] leading-relaxed text-shade-red-100">{r.text}</p>}
+      {!r.battle && (
+        <div className="-mx-2 sm:mx-0">
+          <StoryScene mood={mood} element={element} mastery={mastery} label={`${r.mission.name}, played out`} />
+        </div>
+      )}
+      {r.text && <p {...reveal()}><span className="block text-[15px] leading-relaxed text-shade-red-100">{r.text}</span></p>}
 
       {r.won ? (
-        <p className="text-sm font-bold">
+        <p className="text-sm font-bold shade-story-reveal" style={reveal(150).style}>
           {r.xp_gained > 0 && <span className="text-sky-300">+{r.xp_gained.toLocaleString()} XP </span>}
           <span className="text-amber-300">+{r.currency_gained.toLocaleString()} currency</span>
           {r.mission.newly_mastered && <span className="text-emerald-300"> · Mastered ✓</span>}
@@ -271,7 +301,7 @@ function Outcome({ result: r, avatar, sheet, unspent }: { result: MissionOutcome
         </p>
       )}
       {r.chapter_mastered?.ability && (
-        <div className="p-3 rounded-lg border border-amber-500/50 bg-amber-950/30">
+        <div className="p-3 rounded-lg border border-amber-500/50 bg-amber-950/30 shade-learned" style={reveal(300).style}>
           <p className="font-bold text-amber-300">You learned {r.chapter_mastered.ability.name}</p>
           <p className="text-sm text-shade-red-100/90">{r.chapter_mastered.ability.description}</p>
           <p className="text-xs text-shade-ash mt-1">{abilityWorth(r.chapter_mastered.ability)}, in every fight from now on.</p>

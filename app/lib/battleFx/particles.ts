@@ -17,7 +17,9 @@ export type Kind =
   | "rock"   // a spinning chunk
   | "ring"   // an expanding shockwave
   | "rain"   // a long thin streak, for weather
-  | "smoke"; // a soft dark puff, drawn normally rather than added
+  | "smoke"  // a soft dark puff, drawn normally rather than added
+  | "flake"  // a six-armed snowflake, turning as it falls
+  | "spike"; // an ice spike that bursts up out of the ground, then shatters
 
 export type Particle = {
   alive: boolean;
@@ -97,7 +99,11 @@ export class ParticlePool {
 }
 
 /** Where the blow lands and which way it travels: dir is +1 rightward, -1 leftward. */
-export type ImpactSpec = { x: number; y: number; dir: 1 | -1; element?: string | null; strong: boolean; scale: number };
+export type ImpactSpec = {
+  x: number; y: number; dir: 1 | -1; element?: string | null; strong: boolean; scale: number;
+  /** The ground line under the target, in canvas pixels: ice mastery raises spikes out of it. */
+  ground?: number;
+};
 
 /** The burst for a landed hit, by the striker's element. `scale` is the fighter's height in pixels. */
 export function emitImpact(pool: ParticlePool, r: Rng, s: ImpactSpec) {
@@ -139,6 +145,40 @@ export function emitImpact(pool: ParticlePool, r: Rng, s: ImpactSpec) {
           max: range(r, 0.6, 1.1), size: range(r, 10, 18) * k, size1: 24 * k, color: "#8be9ff", alpha: 0.35 });
       }
       break;
+    case "glacial": {
+      // Water refined into ice: a wave crashes in and freezes as it lands.
+      for (let i = 0; i < pool.n(14 * boost); i++) {
+        const a = range(r, -2.6, -0.5);
+        const v = range(r, 120, 300) * k;
+        pool.spawn({ kind: "drop", x: s.x, y: s.y, vx: Math.cos(a) * v * (r() < 0.5 ? 1 : -1) + s.dir * 90 * k, vy: Math.sin(a) * v, ay: 640 * k, drag: 0.6,
+          max: range(r, 0.3, 0.55), size: range(r, 2, 3.5) * k, color: pick(r, ["#e9f8ff", "#5fd4ff", "#9fe4ff"]) });
+      }
+      for (let i = 0; i < pool.n(20 * boost); i++) {
+        const a = range(r, 0, Math.PI * 2);
+        const v = range(r, 110, 340) * k;
+        pool.spawn({ kind: "shard", x: s.x, y: s.y, vx: Math.cos(a) * v + s.dir * 70 * k, vy: Math.sin(a) * v - 70 * k, ay: 560 * k, drag: 0.9,
+          max: range(r, 0.55, 1), size: range(r, 4, 10) * k, size1: 2 * k, rot: range(r, 0, 6), vrot: range(r, -16, 16), color: pick(r, ["#f4fcff", "#5fd4ff", "#c4efff"]) });
+      }
+      for (let i = 0; i < pool.n(12); i++) {
+        pool.spawn({ kind: "flake", x: s.x + range(r, -30, 30) * k, y: s.y + range(r, -30, 20) * k, vx: range(r, -40, 40) * k + s.dir * 30 * k, vy: range(r, -50, 10) * k, ay: 40 * k, drag: 1.5,
+          max: range(r, 0.9, 1.6), size: range(r, 3, 6) * k, rot: range(r, 0, 6), vrot: range(r, -3, 3), color: "#f4fcff", alpha: 0.9 });
+      }
+      pool.spawn({ kind: "ring", x: s.x, y: s.y, max: 0.55, size: 10 * k, size1: (s.strong ? 90 : 62) * k, color: "#c4efff", alpha: 0.7 });
+      for (let i = 0; i < pool.n(8); i++) {
+        pool.spawn({ kind: "glow", x: s.x + range(r, -16, 16) * k, y: s.y + range(r, -16, 16) * k, vx: range(r, -40, 40) * k, vy: range(r, -30, 10) * k, drag: 2,
+          max: range(r, 0.7, 1.2), size: range(r, 12, 20) * k, size1: 30 * k, color: "#8ee2ff", alpha: 0.3 });
+      }
+      if (s.ground !== undefined) {
+        // Spikes of ice tear up out of the ground under the target.
+        const count = s.strong ? 5 : 3;
+        for (let i = 0; i < count; i++) {
+          const off = (i - (count - 1) / 2) * 16 * k + range(r, -5, 5) * k;
+          pool.spawn({ kind: "spike", x: s.x + off, y: s.ground, max: range(r, 0.6, 0.85), size: range(r, 30, s.strong ? 70 : 48) * k,
+            size1: range(r, 6, 10) * k, rot: off * 0.004 + range(r, -0.15, 0.15), color: pick(r, ["#e6f9ff", "#9fe4ff"]), alpha: 0.95 });
+        }
+      }
+      break;
+    }
     case "water":
       for (let i = 0; i < pool.n(26 * boost); i++) {
         const a = range(r, -2.6, -0.5);
@@ -253,6 +293,9 @@ export function lightningPath(x1: number, y1: number, x2: number, y2: number, r:
   return pts;
 }
 
+/** A slow clock for weather gusts. Outside a browser (tests) it stands still. */
+const performanceTime = () => (typeof performance !== "undefined" ? performance.now() / 1000 : 0);
+
 /** What falls, floats or blows through each arena, per second of play. */
 export function spawnAmbient(pool: ParticlePool, r: Rng, arena: ArenaKind, w: number, h: number) {
   const ground = h * 0.86;
@@ -261,6 +304,22 @@ export function spawnAmbient(pool: ParticlePool, r: Rng, arena: ArenaKind, w: nu
       pool.spawn({ kind: "glow", x: range(r, 0, w), y: ground + range(r, -4, 10), vx: range(r, -12, 18), vy: range(r, -40, -18), ax: range(r, -6, 6), drag: 0.2,
         max: range(r, 3, 6), size: range(r, 1.2, 2.6), size1: 0.4, color: pick(r, ["#ffb347", "#ff6a1a", "#ffd27a"]), fadeIn: true });
       break;
+    case "glacier": {
+      // Snow, always: most of it fine and far, some big flakes near, and drifts blown along the ground.
+      const gust = Math.sin(performanceTime() * 0.35) * 30 + 30;
+      const roll = r();
+      if (roll < 0.62) {
+        pool.spawn({ kind: "glow", x: range(r, -60, w), y: -6, vx: range(r, 10, 30) + gust, vy: range(r, 22, 44), ax: range(r, -6, 6),
+          max: range(r, 5, 9), size: range(r, 0.8, 2), size1: 0.8, color: "#f4fcff", alpha: 0.85, fadeIn: true });
+      } else if (roll < 0.86) {
+        pool.spawn({ kind: "flake", x: range(r, -60, w), y: -10, vx: range(r, 8, 24) + gust * 1.3, vy: range(r, 30, 56), ax: range(r, -10, 10),
+          max: range(r, 4, 7), size: range(r, 2.6, 5), rot: range(r, 0, 6), vrot: range(r, -1.6, 1.6), color: "#f4fcff", alpha: 0.9, fadeIn: true });
+      } else {
+        pool.spawn({ kind: "glow", x: -20, y: ground - range(r, 0, h * 0.08), vx: range(r, 90, 170) + gust * 2, vy: range(r, -8, 4),
+          max: (w + 40) / 130, size: range(r, 4, 9), size1: 12, color: "#eaf7ff", alpha: 0.16, fadeIn: true });
+      }
+      break;
+    }
     case "frost":
       pool.spawn({ kind: "glow", x: range(r, -20, w), y: -6, vx: range(r, 6, 22), vy: range(r, 14, 30), ax: range(r, -4, 4),
         max: range(r, 6, 10), size: range(r, 1, 2.4), size1: 1, color: "#f2fdff", alpha: 0.8, fadeIn: true });
@@ -294,5 +353,5 @@ export function spawnAmbient(pool: ParticlePool, r: Rng, arena: ArenaKind, w: nu
 
 /** Ambient particles per second, by arena. */
 export const AMBIENT_RATE: Record<ArenaKind, number> = {
-  ember: 14, frost: 20, rain: 70, storm: 80, dust: 10, wind: 6, radiant: 8, void: 6, mist: 6,
+  ember: 14, frost: 20, glacier: 46, rain: 70, storm: 80, dust: 10, wind: 6, radiant: 8, void: 6, mist: 6,
 };

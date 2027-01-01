@@ -2,7 +2,7 @@
  * Arenas and element colors. Every arena is drawn from code: a sky gradient, a
  * horizon line, drifting fog and the weather that fits the element.
  */
-export type ArenaKind = "ember" | "frost" | "rain" | "dust" | "wind" | "storm" | "radiant" | "void" | "mist";
+export type ArenaKind = "ember" | "frost" | "glacier" | "rain" | "dust" | "wind" | "storm" | "radiant" | "void" | "mist";
 
 export const ARENA_BY_ELEMENT: Record<string, ArenaKind> = {
   fire: "ember",
@@ -15,9 +15,26 @@ export const ARENA_BY_ELEMENT: Record<string, ArenaKind> = {
   darkness: "void",
 };
 
-/** The fight happens on the defender's ground, or the attacker's if the defender has no element. */
-export function arenaFor(defenderEl?: string | null, attackerEl?: string | null): ArenaKind {
+/**
+ * The fight happens on the defender's ground, or the attacker's if the defender has no element.
+ * One exception: wherever someone with ice mastery fights (Caspian), on either side, the
+ * ground freezes over, and the fight is in the glacier, in falling snow.
+ */
+export function arenaFor(
+  defenderEl?: string | null, attackerEl?: string | null,
+  masteries: { attacker?: string | null; defender?: string | null } = {},
+): ArenaKind {
+  if (masteries.attacker === "ice" || masteries.defender === "ice") return "glacier";
   return (defenderEl && ARENA_BY_ELEMENT[defenderEl]) || (attackerEl && ARENA_BY_ELEMENT[attackerEl]) || "mist";
+}
+
+/**
+ * The look a fighter's power takes. Water refined into ice (Caspian's mastery) is drawn
+ * as "glacial": ice shards, frost and snow, though the chart still scores it as water.
+ */
+export function visualElement(element?: string | null, mastery?: string | null): string {
+  if (mastery === "ice" && element === "water") return "glacial";
+  return elementKey(element);
 }
 
 export type ArenaLook = {
@@ -32,6 +49,7 @@ export type ArenaLook = {
 
 export const ARENAS: Record<ArenaKind, ArenaLook> = {
   ember:   { sky: ["#1a0503", "#4a1206"], ground: ["#2a0a04", "#0c0302"], horizon: "#120302", fog: "#ff5a1f", fogAlpha: 0.1, rough: 0.9 },
+  glacier: { sky: ["#0a1a2c", "#5d8fb5"], ground: ["#c7dcec", "#4d6f8a"], horizon: "#2a4a66", fog: "#eaf7ff", fogAlpha: 0.22, rough: 1 },
   frost:   { sky: ["#06121f", "#1d4a66"], ground: ["#1b3346", "#07111a"], horizon: "#0a1d2b", fog: "#cfefff", fogAlpha: 0.14, rough: 0.7 },
   rain:    { sky: ["#040a14", "#13263d"], ground: ["#0d1b2b", "#04080e"], horizon: "#07111c", fog: "#8fb6d9", fogAlpha: 0.16, rough: 0.35 },
   dust:    { sky: ["#140d05", "#4a3014"], ground: ["#3a2610", "#120b04"], horizon: "#1c1207", fog: "#d4a366", fogAlpha: 0.14, rough: 0.55 },
@@ -47,6 +65,8 @@ export const ELEMENT_COLOR: Record<string, { core: string; glow: string; rgb: [n
   fire:     { core: "#ffd27a", glow: "#ff6a1a", rgb: [1, 0.42, 0.1] },
   ice:      { core: "#f2fdff", glow: "#8be9ff", rgb: [0.55, 0.91, 1] },
   water:    { core: "#d7ecff", glow: "#2f8bff", rgb: [0.18, 0.55, 1] },
+  // Water refined into ice: colder and brighter than water, deeper than plain ice.
+  glacial:  { core: "#f4fcff", glow: "#5fd4ff", rgb: [0.37, 0.83, 1] },
   earth:    { core: "#f1cf9b", glow: "#c08a4a", rgb: [0.75, 0.54, 0.29] },
   air:      { core: "#ffffff", glow: "#c8f7e8", rgb: [0.78, 0.97, 0.91] },
   energy:   { core: "#fffbe0", glow: "#ffe14d", rgb: [1, 0.88, 0.3] },

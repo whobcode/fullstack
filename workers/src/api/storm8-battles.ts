@@ -33,6 +33,7 @@ import { checkForLevelUp } from '../core/leveling';
 import { actingCharId } from '../core/acting-character';
 import { applyResourceRegeneration } from '../core/regen';
 import { getCharacterBattleStats, bumpTrophies } from '../core/battle';
+import { masteryFor } from '../core/mastery';
 import { deposit, withdraw, getSnapshot, recentLedger, BankError, DEPOSIT_FEE_RATE } from '../core/bank';
 import { canPurchase, requiredLevelFor, COMBAT_ABILITY_KINDS, STAMINA_BONUS_SUBQUERY, maxHealthExpr, statGainFromPoints, type AbilityRow } from '../core/abilities';
 import { maxLevelMultiplier } from '../core/max-level-bonus';
@@ -777,6 +778,7 @@ storm8.post('/attack', zValidator('json', attackPlayerSchema), async (c) => {
         max_health: attackerStats.max_health,
         killed: result.attacker_killed,
         element: attackerStats.element,
+        mastery: masteryFor(attackerStats.id, attackerStats.element),
       },
       defender: {
         id: defenderStats.id,
@@ -786,6 +788,7 @@ storm8.post('/attack', zValidator('json', attackPlayerSchema), async (c) => {
         max_health: defenderStats.max_health,
         killed: result.defender_killed,
         element: defenderStats.element,
+        mastery: masteryFor(defenderStats.id, defenderStats.element),
       },
       first_striker: result.first_striker,
       attacker_hits: result.attacker_hits,
@@ -1035,6 +1038,7 @@ storm8.post('/hitlist/attack', zValidator('json', attackHitlistSchema), async (c
         max_health: attackerStats.max_health,
         killed: result.attacker_killed,
         element: attackerStats.element,
+        mastery: masteryFor(attackerStats.id, attackerStats.element),
       },
       defender: {
         id: defenderStats.id,
@@ -1044,6 +1048,7 @@ storm8.post('/hitlist/attack', zValidator('json', attackHitlistSchema), async (c
         max_health: defenderStats.max_health,
         killed: result.defender_killed,
         element: defenderStats.element,
+        mastery: masteryFor(defenderStats.id, defenderStats.element),
       },
       first_striker: result.first_striker,
       attacker_hits: result.attacker_hits,

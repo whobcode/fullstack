@@ -19,6 +19,10 @@ export type StoryCharacter = {
   energy: { current: number; max: number; next_at: string | null };
   /** Null until it's chosen. */
   side: StorySide | null;
+  /** What they conjure: null for a kies warrior or before it's chosen. */
+  element?: string | null;
+  /** "ice" for Caspian, whose water is refined into ice. */
+  mastery?: string | null;
 };
 
 export type StoryChapter = {

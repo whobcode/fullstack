@@ -1009,13 +1009,36 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
+/* Story mode: a scene's words come in once the fighter on the stage has played it.
+   Opacity and transform only, so it never costs a layout. */
+.shade-story-reveal {
+  animation: shade-story-reveal 520ms cubic-bezier(.2,.8,.2,1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+@keyframes shade-story-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+/* A power learned: one ring of light going out from the card. */
+.shade-learned {
+  animation: shade-learned 1.6s cubic-bezier(.2,.8,.2,1) both;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+@keyframes shade-learned {
+  0%   { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); opacity: 0; transform: scale(.98); }
+  20%  { opacity: 1; transform: none; }
+  100% { box-shadow: 0 0 0 16px rgba(251, 191, 36, 0); opacity: 1; }
+}
+
 /* A pulsing/flickering glow is an accessibility problem, not just a taste one.
    Global on purpose: these animations only exist in the game. */
 @media (prefers-reduced-motion: reduce) {
   .neon-pulse,
   .neon-flicker,
   .breathing-glow,
-  .shade-fade-in {
+  .shade-fade-in,
+  .shade-story-reveal,
+  .shade-learned {
     animation: none;
   }
   .shade-pop {
