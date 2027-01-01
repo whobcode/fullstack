@@ -4,18 +4,13 @@ import { z } from 'zod';
 import type { Bindings } from '../bindings';
 import { authMiddleware } from './middleware/auth';
 import type { AuthenticatedUser } from './middleware/auth';
+import { buySlot, squareRequest } from '../core/slot-payments';
 
 type App = {
   Bindings: Bindings;
   Variables: {
     user: AuthenticatedUser;
   };
-};
-
-// Square API base URLs
-const SQUARE_API_URL = {
-  sandbox: 'https://connect.squareupsandbox.com/v2',
-  production: 'https://connect.squareup.com/v2',
 };
 
 // Slot pricing in cents (matches game.ts)
@@ -25,53 +20,6 @@ const SLOT_PRICES: Record<number, number> = {
   6: 1500,  // $15
   7: 2000,  // $20
 };
-
-// Square API helper - direct REST calls instead of heavy SDK
-async function squareRequest<T>(
-  env: Bindings,
-  method: 'GET' | 'POST',
-  endpoint: string,
-  body?: Record<string, unknown>
-): Promise<{ data?: T; errors?: Array<{ code: string; detail: string; field?: string }> }> {
-  const baseUrl = env.SQUARE_ENVIRONMENT === 'production'
-    ? SQUARE_API_URL.production
-    : SQUARE_API_URL.sandbox;
-
-  const response = await fetch(`${baseUrl}${endpoint}`, {
-    method,
-    headers: {
-      'Authorization': `Bearer ${env.SQUARE_ACCESS_TOKEN}`,
-      'Content-Type': 'application/json',
-      'Square-Version': '2024-01-18',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-
-  const result = await response.json() as Record<string, unknown>;
-
-  if (!response.ok) {
-    return { errors: result.errors as Array<{ code: string; detail: string; field?: string }> };
-  }
-
-  return { data: result as T };
-}
-
-// Square API response types
-interface SquarePayment {
-  id: string;
-  status: string;
-  amount_money?: { amount: number; currency: string };
-  receipt_url?: string;
-  created_at?: string;
-}
-
-interface CreatePaymentResponse {
-  payment?: SquarePayment;
-}
-
-interface GetPaymentResponse {
-  payment?: SquarePayment;
-}
 
 const payments = new Hono<App>();
 
@@ -84,7 +32,8 @@ payments.get('/config', async (c) => {
   const locationId = c.env.SQUARE_LOCATION_ID;
   const environment = c.env.SQUARE_ENVIRONMENT || 'sandbox';
 
-  if (!applicationId) {
+  // All of it or nothing: a card form that can't take the payment is worse than none.
+  if (!applicationId || !locationId || !c.env.SQUARE_ACCESS_TOKEN) {
     return c.json({ error: 'Square payments not configured' }, 503);
   }
 
@@ -138,68 +87,19 @@ payments.post('/slot-purchase', zValidator('json', createPaymentSchema), async (
     }
   }
 
-  try {
-    // Create the payment with Square REST API
-    const result = await squareRequest<CreatePaymentResponse>(c.env, 'POST', '/payments', {
-      source_id: sourceId,
-      idempotency_key: idempotencyKey,
-      amount_money: {
-        amount: amountCents,
-        currency: 'USD',
-      },
-      location_id: c.env.SQUARE_LOCATION_ID,
-      note: `Character Slot ${slotNumber} - User: ${user.id}`,
-      reference_id: `slot-${slotNumber}-user-${user.id}`,
-    });
+  const result = await buySlot(c.env, { userId: user.id, slotNumber, amountCents, sourceId, idempotencyKey });
+  if (!result.ok) return c.json({ error: result.error }, result.status);
 
-    if (result.errors) {
-      return c.json({
-        error: 'Payment processing failed',
-        details: result.errors,
-      }, 400);
-    }
-
-    const payment = result.data?.payment;
-    if (!payment) {
-      return c.json({ error: 'Payment failed - no payment returned' }, 500);
-    }
-
-    // Check payment status
-    if (payment.status !== 'COMPLETED') {
-      return c.json({
-        error: `Payment not completed. Status: ${payment.status}`,
-        paymentId: payment.id,
-      }, 400);
-    }
-
-    // Record the successful purchase
-    await db.prepare(`
-      INSERT INTO character_slot_purchases (user_id, slot_number, price_paid, transaction_id, payment_status, square_payment_id)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(
-      user.id,
+  return c.json({
+    success: true,
+    message: `Slot ${slotNumber} purchased successfully!`,
+    data: {
       slotNumber,
-      amountCents,
-      idempotencyKey,
-      'completed',
-      payment.id
-    ).run();
-
-    return c.json({
-      success: true,
-      message: `Slot ${slotNumber} purchased successfully!`,
-      data: {
-        slotNumber,
-        amountPaid: amountCents,
-        paymentId: payment.id,
-        receiptUrl: payment.receipt_url,
-      }
-    });
-
-  } catch (error: unknown) {
-    console.error('Square payment error:', error);
-    return c.json({ error: 'Payment processing error' }, 500);
-  }
+      amountPaid: amountCents,
+      paymentId: result.paymentId,
+      receiptUrl: result.receiptUrl,
+    }
+  });
 });
 
 // Get user's payment history
@@ -229,14 +129,14 @@ payments.post('/verify', zValidator('json', verifyPaymentSchema), async (c) => {
     return c.json({ error: 'Payment verification not configured' }, 503);
   }
 
+  // Only the buyer's own. The Square account is shared with 8hues, so its other
+  // payments are nobody's business here, and the id goes into a URL.
+  const own = await c.env.DB.prepare('SELECT id FROM character_slot_purchases WHERE user_id = ? AND square_payment_id = ?')
+    .bind(c.get('user').id, paymentId).first();
+  if (!own) return c.json({ error: 'Payment not found' }, 404);
+
   try {
-    const result = await squareRequest<GetPaymentResponse>(c.env, 'GET', `/payments/${paymentId}`);
-
-    if (result.errors) {
-      return c.json({ error: 'Payment not found' }, 404);
-    }
-
-    const payment = result.data?.payment;
+    const { payment } = await squareRequest(c.env, 'GET', `/payments/${paymentId}`);
     if (!payment) {
       return c.json({ error: 'Payment not found' }, 404);
     }
