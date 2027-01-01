@@ -8,6 +8,8 @@ import { CharacterAvatar } from "../components/CharacterAvatar";
 import { EnergyMeter } from "../components/EnergyMeter";
 import { StorySidePicker } from "../components/StorySidePicker";
 import { StoryScene, sceneLength, type SceneMood } from "../components/StoryScene";
+import { StoryPictureFrame, StoryPictureShow } from "../components/StoryPictures";
+import { chapterPictures, scenePicture, type StoryPicture } from "../lib/storyPictures";
 import {
   abilityWorth, chapterLabel, partLabel, sideName, type MissionOutcome, type StoryChapter, type StoryCharacter, type StoryMission, type StoryPart,
 } from "../lib/story";
@@ -76,6 +78,7 @@ export default function StoryChapterPage() {
   const { character, chapter, part, missions, next } = data;
   const choosing = part?.plays === null;
   const unspent = activeCharacter?.unspent_stat_points ?? 0;
+  const pictures = chapterPictures(chapter.library_url);
   // Where you are in the book, said plainly.
   const place = [part && partLabel(part.part), n > 0 && chapterLabel(n), part?.plays && `you are ${sideName(part.plays)}`].filter(Boolean).join(", ");
 
@@ -91,15 +94,32 @@ export default function StoryChapterPage() {
             <h1 className="text-3xl font-bold neon-text">{chapter.title}</h1>
           </div>
         ) : (
-          <StoryScene
-            mood="idle" element={character.element} mastery={character.mastery} className="h-48 sm:h-60 -mx-4 sm:mx-0 rounded-none sm:rounded-md"
-            label={`${character.gamertag ?? "You"}, waiting on the ground of the chapter`}
-          >
-            <div className="absolute inset-x-0 bottom-0 pt-16 pb-4 px-4 sm:px-5 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none">
-              <p className="text-sm text-fuchsia-200/90">{place}</p>
-              <h1 className="text-3xl sm:text-4xl font-bold neon-text leading-tight text-balance">{chapter.title}</h1>
-            </div>
-          </StoryScene>
+          (() => {
+            const title = (
+              <div className="absolute inset-x-0 bottom-0 pt-16 pb-4 px-4 sm:px-5 pointer-events-none">
+                <p className="text-sm text-fuchsia-200/90">{place}</p>
+                <h1 className="text-3xl sm:text-4xl font-bold neon-text leading-tight text-balance">{chapter.title}</h1>
+              </div>
+            );
+            // Your fighter on the chapter's ground: shown when the book has no pictures here, or they won't load.
+            const scene = (
+              <StoryScene
+                mood="idle" element={character.element} mastery={character.mastery} className="h-48 sm:h-60 -mx-4 sm:mx-0 rounded-none sm:rounded-md"
+                label={`${character.gamertag ?? "You"}, waiting on the ground of the chapter`}
+              >
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
+                {title}
+              </StoryScene>
+            );
+            return pictures.length ? (
+              <StoryPictureShow
+                pictures={pictures} element={character.element} mastery={character.mastery} fallback={scene}
+                className="h-60 sm:h-80 -mx-4 sm:mx-0 sm:rounded-md"
+              >
+                {title}
+              </StoryPictureShow>
+            ) : scene;
+          })()
         )}
         {chapter.description && <p className="text-shade-red-200/90 leading-relaxed">{chapter.description}</p>}
         <div className="text-sm space-y-1">
@@ -140,9 +160,10 @@ export default function StoryChapterPage() {
           {choosing && <StorySidePicker characterId={character.id} side={character.side} onChange={() => { setOutcome(null); return load(); }} />}
           {(!choosing || character.side) && (
             <ol className="space-y-3">
-              {missions.map((m) => (
+              {missions.map((m, i) => (
                 <li key={m.id}>
                   <MissionCard
+                    picture={scenePicture(pictures, i, missions.length)} pictureVariant={i}
                     mission={m} energy={character.energy.current} busy={busy} onPlay={() => play(m)}
                     outcome={outcome?.missionId === m.id ? outcome : null}
                     avatar={activeCharacter?.avatar_url} sheet={`/shade/character/${character.id}`} unspent={unspent}
@@ -172,7 +193,7 @@ export default function StoryChapterPage() {
   );
 }
 
-function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet, unspent, element, mastery }: {
+function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet, unspent, element, mastery, picture, pictureVariant }: {
   mission: StoryMission;
   energy: number;
   busy: string | null;
@@ -183,6 +204,9 @@ function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet,
   unspent: number;
   element?: string | null;
   mastery?: string | null;
+  /** The book's picture for this scene, when the chapter has pictures. */
+  picture?: StoryPicture | null;
+  pictureVariant?: number;
 }) {
   if (!m.open) {
     return (
@@ -195,9 +219,15 @@ function MissionCard({ mission: m, energy, busy, onPlay, outcome, avatar, sheet,
 
   const short = energy < m.energy_cost;
   return (
-    <article className={`p-4 rounded-xl border bg-gradient-to-br from-shade-black-800 to-black ${
+    <article className={`p-4 rounded-xl border bg-gradient-to-br from-shade-black-800 to-black overflow-hidden ${
       m.boss ? "border-shade-red-700/70" : m.mastered ? "border-emerald-700/40" : "border-fuchsia-800/50"
     }`}>
+      {picture && (
+        <StoryPictureFrame
+          picture={picture} variant={pictureVariant} element={element} mastery={mastery}
+          className="-mx-4 -mt-4 mb-4 aspect-[16/9] max-h-64 sm:max-h-72"
+        />
+      )}
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="font-bold text-lg text-shade-red-100"><SceneNumber n={m.scene_number} />{m.name}</h2>
         {m.boss && (
