@@ -177,8 +177,7 @@ export function maxHealthExpr(baseHpParam: string = BASE_HP_SQL): string {
 }
 
 /**
- * Flat speed from owned equipment. Not clan-multiplied — it is a battle stat,
- * not a weapon. Per character: only utility abilities are shared across an
+ * Flat speed from owned equipment. It is a battle stat, not a weapon. Per character: only utility abilities are shared across an
  * account, and the kind filter keeps it that way.
  */
 export const EQUIPMENT_SPEED_SUBQUERY = `
@@ -194,8 +193,7 @@ export const EQUIPMENT_SPEED_SUBQUERY = `
 //
 // An ability's attack_value and defense_value are counted as skill points in
 // that stat rather than as equipment: +5 attack on an ability held x10 is 50
-// points in ATK. They therefore stop being multiplied by clan size, because a
-// stat point never was.
+// points in ATK.
 //
 // Speed is deliberately excluded — it already adds flat to the stat, which is
 // the behaviour converting would have produced, only at double the rate.

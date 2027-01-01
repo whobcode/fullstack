@@ -1,10 +1,10 @@
-import { calculateUsableClanMembers, type CharacterBattleStats } from './storm8-battle-engine';
+import { type CharacterBattleStats } from './storm8-battle-engine';
 import { elementForClass } from './elements';
 import { BASE_STATS } from './classes';
 import { COMBAT_ABILITY_KINDS, statGainFromPoints } from './abilities';
 import { maxLevelMultiplier } from './max-level-bonus';
 
-// Build a character's full battle stats (core + skill points + equipment + clan).
+// Build a character's full battle stats (core + skill points + equipment).
 // Shared by the live attack endpoints and the autonomous bot loop.
 export async function getCharacterBattleStats(db: D1Database, characterId: string): Promise<CharacterBattleStats | null> {
   const char = await db
@@ -15,8 +15,7 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
         c.attack_skill_points, c.defense_skill_points, c.health_skill_points,
         c.current_health, c.max_health, c.current_stamina,
         c.unbanked_currency,
-        -- Equipment speed is flat: it decides initiative and multi-hit, and
-        -- clan-multiplying it would let one item dominate every fight.
+        -- Equipment speed is flat: it decides initiative and multi-hit.
         COALESCE((
           SELECT SUM(ca.quantity * a.spd_value)
           FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
@@ -24,7 +23,7 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
         ), 0) AS equipment_speed,
         -- Attack and defence from abilities count as stat POINTS, not as
         -- equipment, so they are summed straight (quantity x value) rather than
-        -- taking the best per category, and they are not clan-multiplied.
+        -- taking the best per category.
         COALESCE((
           SELECT SUM(ca.quantity * a.attack_value)
           FROM character_abilities ca JOIN abilities a ON a.id = ca.ability_id
@@ -64,13 +63,6 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
 
   if (!char) return null;
 
-  const clanCount = await db
-    .prepare('SELECT COUNT(*) as total FROM clan_members WHERE character_id = ?')
-    .bind(characterId)
-    .first<{ total: number }>();
-
-  const usableClanMembers = calculateUsableClanMembers(char.level, clanCount?.total || 0);
-
   // Best attack/defense ability per category (SQLite has no DISTINCT ON — GROUP BY).
   const attackAbilities = await db
     .prepare(`SELECT MAX(a.attack_value) AS attack_value FROM character_abilities ca JOIN abilities a ON ca.ability_id = a.id WHERE ca.character_id = ? AND a.kind IN ${COMBAT_ABILITY_KINDS} GROUP BY a.category`)
@@ -82,8 +74,8 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
     .all();
 
   // Retained for reference only. Attack and defence from abilities are stat
-  // points now, so they must not also be counted as clan-multiplied equipment
-  // — that would pay them twice.
+  // points now, so they must not also be counted as equipment — that would pay
+  // them twice.
   void attackAbilities;
   void defenseAbilities;
   const equipment_attack = 0;
@@ -116,7 +108,6 @@ export async function getCharacterBattleStats(db: D1Database, characterId: strin
     current_stamina: char.current_stamina,
     equipment_attack,
     equipment_defense,
-    usable_clan_members: usableClanMembers,
     unbanked_currency: char.unbanked_currency,
   };
 }

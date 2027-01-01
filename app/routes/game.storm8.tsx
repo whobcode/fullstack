@@ -5,7 +5,6 @@ import { HpBar } from '../components/BattleArena';
 import { useBattleResult } from '../lib/BattleResultContext';
 import { useActiveCharacter } from '../lib/ActiveCharacterContext';
 import { HitlistButton } from '../components/HitlistButton';
-import { ClanPanel } from '../components/ClanPanel';
 import { CharacterChooser } from '../components/CharacterChooser';
 
 // Every game action defaults to the active character; passing character_id

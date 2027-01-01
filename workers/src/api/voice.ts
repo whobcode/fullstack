@@ -65,7 +65,7 @@ Battle mechanics:
 
 Recovery: health and stamina regenerate over time (health ~2% of max per minute; stamina 1 per 3 minutes). The Hospital (on the dashboard) heals to full instantly for currency (10 per HP). Attacks cost 1 stamina.
 
-Other systems: a leaderboard (by level, wins, kills); a Hitlist where players post bounties to have others killed; clans (members multiply equipment power in battle); an Ability Shop (equipment that adds ATK/DEF — buy what your level allows). You also fight bot opponents across levels 1-275.
+Other systems: a leaderboard (by level, wins, kills); a Hitlist where players post bounties to have others killed; an Ability Shop (equipment that adds ATK/DEF — buy what your level allows). You also fight bot opponents across levels 1-275.
 
 Build strategy you can recommend:
 - Speed build: pump SPD to strike first and multi-hit — great for bursting down slower targets before they retaliate. Pair with enough ATK to make hits hurt.

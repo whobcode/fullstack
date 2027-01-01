@@ -5,7 +5,6 @@
  * - Skill point allocation
  * - Normal PvP attacks with stamina cost
  * - Hitlist bounty system
- * - Clan management
  * - Ability/equipment purchasing
  * - Mission system for PvE income
  * - Resource regeneration
@@ -23,9 +22,6 @@ import {
   calculateMaxHealth,
   calculateMaxEnergy,
   calculateMaxStamina,
-  calculateUsableClanMembers,
-  getClanBracket,
-  areInSameBracket,
   canAttackByLevel,
   getAttackXpMultiplier,
   getBaseAttackXp,
@@ -147,83 +143,6 @@ storm8.post('/skills/allocate', zValidator('json', allocateSkillsSchema), async 
   }
 
   return c.json({ message: 'Skill points allocated successfully' });
-});
-
-// ============================================================================
-// CLAN MANAGEMENT
-// ============================================================================
-
-storm8.get('/clan', async (c) => {
-  const user = c.get('user');
-  const db = c.env.DB;
-
-  const charId = await actingCharId(db, c, user.id);
-  const char = charId ? await db
-    .prepare('SELECT id, level FROM characters WHERE id = ?')
-    .bind(charId)
-    .first<{ id: string; level: number }>() : null;
-
-  if (!char) {
-    return c.json({ error: 'Character not found' }, 404);
-  }
-
-  const members = await db
-    .prepare('SELECT COUNT(*) as total, SUM(CASE WHEN is_active THEN 1 ELSE 0 END) as active FROM clan_members WHERE character_id = ?')
-    .bind(char.id)
-    .first<{ total: number; active: number }>();
-
-  const usable = calculateUsableClanMembers(char.level, members?.total || 0);
-  const bracket = getClanBracket(members?.total || 0);
-
-  return c.json({
-    data: {
-      total_members: members?.total || 0,
-      active_members: members?.active || 0,
-      usable_in_battle: usable,
-      bracket: bracket,
-      max_usable: 5 * char.level,
-    },
-  });
-});
-
-const recruitClanSchema = z.object({
-  count: z.number().int().min(1).max(10).default(1),
-});
-
-storm8.post('/clan/recruit', zValidator('json', recruitClanSchema), async (c) => {
-  const user = c.get('user');
-  const { count } = c.req.valid('json');
-  const db = c.env.DB;
-
-  const charId = await actingCharId(db, c, user.id);
-  const char = charId ? await db
-    .prepare('SELECT id FROM characters WHERE id = ?')
-    .bind(charId)
-    .first<{ id: string }>() : null;
-
-  if (!char) {
-    return c.json({ error: 'Character not found' }, 404);
-  }
-
-  // Get current max index
-  const maxIndex = await db
-    .prepare('SELECT COALESCE(MAX(member_index), 0) as max_idx FROM clan_members WHERE character_id = ?')
-    .bind(char.id)
-    .first<{ max_idx: number }>();
-
-  // Create new members
-  const inserts = [];
-  for (let i = 1; i <= count; i++) {
-    const newIndex = (maxIndex?.max_idx || 0) + i;
-    inserts.push(
-      db.prepare('INSERT INTO clan_members (character_id, member_index) VALUES (?, ?)')
-        .bind(char.id, newIndex)
-    );
-  }
-
-  await db.batch(inserts);
-
-  return c.json({ message: `Recruited ${count} clan member(s)` });
 });
 
 // ============================================================================
@@ -395,10 +314,6 @@ async function statsBreakdownFor(db: D1Database, ch: any) {
   const base = BASE_STATS[ch.class as keyof typeof BASE_STATS] ?? BASE_STATS.phoenix;
   const stats = await getCharacterBattleStats(db, ch.id);
 
-  // Equipment is wielded by you and each usable clan member; solo players still
-  // get it once, which is why the multiplier is floored at 1.
-  const clan = Math.max(1, stats?.usable_clan_members ?? 1);
-
   const abilityTotals = await db
     .prepare(`
       SELECT
@@ -440,11 +355,10 @@ async function statsBreakdownFor(db: D1Database, ch: any) {
   return {
     character_id: ch.id,
     level: ch.level,
-    clan_multiplier: clan,
     stats: [
       row('HP',  base.hp,  hpFromSkill, hpFlat + hpFromPct),
       // Ability attack/defence are stat points, so their contribution is the
-      // gain those points buy — not a clan-multiplied equipment term.
+      // gain those points buy — not an equipment term.
       row('ATK', base.atk, (ch.atk || 0) - base.atk, statGainFromPoints(abilityTotals?.atk_points ?? 0, base.atk)),
       row('DEF', base.def, (ch.def || 0) - base.def, statGainFromPoints(abilityTotals?.def_points ?? 0, base.def)),
       // Speed is the one stat the max-level bonus does not touch.
