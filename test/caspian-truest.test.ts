@@ -47,11 +47,11 @@ describe("Caspian's ice mastery", () => {
     expect(elementMultiplier({ element: "ice", class: "dragon" }, { element: "water", class: "dragon" })).toBe(2);
   });
 
-  it("is told to Story Mode with his element", async () => {
+  it("stays out of Story Mode: there his water is plain water", async () => {
     const { sqlite, db } = freshDb();
     newCharacter(sqlite, { id: CASPIAN, class: "dragon", element: "water" });
     const { character } = await loadStory(db, CASPIAN);
-    expect(storyElement(character!)).toEqual({ element: "water", mastery: "ice" });
+    expect(storyElement(character!)).toEqual({ element: "water", mastery: null });
     const kies = newCharacter(sqlite, { class: "kies", element: "fire" });
     const k = await loadStory(db, kies.id);
     expect(storyElement(k.character!)).toEqual({ element: null, mastery: null });

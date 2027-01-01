@@ -16,7 +16,7 @@ import { statGainFromPoints } from './abilities';
 import { BASE_STATS } from './classes';
 import { getCharacterBattleStats } from './battle';
 import { elementForClass, isElement } from './elements';
-import { masteryFor, type Mastery } from './mastery';
+import type { Mastery } from './mastery';
 import { checkForLevelUp, getTotalStatPointsForLevel, getXpForLevel } from './leveling';
 import { applyResourceRegeneration } from './regen';
 import { resolveBattle, type BattleResult, type CharacterBattleStats } from './storm8-battle-engine';
@@ -395,7 +395,8 @@ export async function playMission(db: D1Database, characterId: string, missionId
           gamertag: character.gamertag ?? 'You', health_before: me.current_health,
           health_after: r.attacker_health_after, max_health: me.max_health, killed: r.attacker_killed,
           element: me.element,
-          mastery: masteryFor(me.id, me.element),
+          // Caspian isn't in the story yet: here his water is plain water, with no ice.
+          mastery: null,
         },
         defender: {
           gamertag: boss.name, health_before: enemy.current_health,
@@ -505,8 +506,11 @@ export async function playMission(db: D1Database, characterId: string, missionId
   }
 }
 
-/** What a character conjures, as the story's scenes draw it: NULL for a kies warrior. */
-export function storyElement(ch: Pick<StoryCharacter, 'id' | 'class' | 'element'>) {
-  const element = elementForClass(ch.class, ch.element);
-  return { element, mastery: masteryFor(ch.id, element) };
+/**
+ * What a character conjures, as the story's scenes draw it: NULL for a kies warrior.
+ * No mastery: Caspian isn't in the story yet, so in Story Mode his water is drawn
+ * as anyone's water. His ice stays in regular battles.
+ */
+export function storyElement(ch: Pick<StoryCharacter, 'id' | 'class' | 'element'>): { element: string | null; mastery: Mastery | null } {
+  return { element: elementForClass(ch.class, ch.element), mastery: null };
 }
