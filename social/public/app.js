@@ -83,17 +83,51 @@ function asUser(u) {
   return u || { username: "?", avatarUrl: null, headerUrl: null };
 }
 
+// Anyone without a picture is drawn as a small head-and-shoulders figure. The
+// hair and tint come from the username, so a person always looks the same, and
+// whoever is signed in is the one drawn in warm light: on this site, "me" is the
+// person the light falls on. Static markup only; no user content goes in here.
+const HAIR = [
+  '<path d="M18 28C13 3 51 3 46 28c-3-9-25-9-28 0z"/>',
+  '<circle cx="32" cy="5" r="6"/><path d="M18 27C14 4 50 4 46 27c-5-8-23-8-28 0z"/>',
+  '<path d="M16 46V25C16 5 48 5 48 25v21c-4 0-6-3-6-9V25H22v12c0 6-2 9-6 9z"/>',
+  '<path d="M14 27a8 8 0 0 1 3-13A10 10 0 0 1 32 7a10 10 0 0 1 15 7 8 8 0 0 1 3 13c-3 3-4-5-8-7-6-3-14-3-20 0-4 2-5 10-8 7z"/>',
+  '<path d="M17 21C17 6 47 6 47 21h9c1 3-1 4-3 4H17z"/>',
+  '<path d="M17 27V10l7 2 6-9 5 8 9-5-1 8 5 2-2 11c-4-8-25-8-29 0z"/>',
+];
+const TINTS = 4;
+
+function hashOf(username) {
+  let n = 7;
+  for (const ch of username.toLowerCase()) n = (n * 33 + ch.charCodeAt(0)) >>> 0;
+  return n;
+}
+
+const isMe = (username) => me?.username.toLowerCase() === username.toLowerCase();
+
+function figure(username, warm) {
+  const n = hashOf(username);
+  const el = document.createElement("span");
+  el.className = `figure ${warm ? "warm" : `tint-${Math.floor(n / HAIR.length) % TINTS}`}`;
+  el.innerHTML =
+    `<svg viewBox="0 0 64 64"><path fill="url(#${warm ? "lit-warm" : "lit-cool"})" d="M5 64c0-14 9-21 20-22v-5h14v5c11 1 20 8 20 22z"/>` +
+    `<ellipse class="face" cx="32" cy="26" rx="12.5" ry="14.5"/><g class="hair">${HAIR[n % HAIR.length]}</g></svg>`;
+  return el;
+}
+
 function avatar(user, large, asSpan) {
   const u = asUser(user);
-  const cls = "avatar" + (large ? " lg" : "") + (u.avatarUrl ? " has-img" : "");
+  // A news feed is not a person, so it gets a page rather than a face.
+  const look = u.avatarUrl ? "has-img" : u.kind === "news" ? "is-news" : "is-figure";
+  const cls = `avatar ${look}${large ? " lg" : ""}`;
   const inner = u.avatarUrl
     ? h("img", { src: u.avatarUrl, alt: "", loading: "lazy", decoding: "async" })
-    : u.username[0];
-  const el = asSpan
+    : u.kind === "news"
+      ? icon("news")
+      : figure(u.username, isMe(u.username));
+  return asSpan
     ? h("span", { class: cls, "aria-hidden": "true" }, inner)
     : h("a", { class: cls, href: `/u/${u.username}`, "data-link": true, "aria-hidden": "true", tabindex: "-1" }, inner);
-  el.style.setProperty("--hue", hueOf(u.username));
-  return el;
 }
 
 // Static, trusted SVG markup only; never interpolate user content here.
@@ -126,21 +160,13 @@ function icon(name) {
 
 const backLink = (href, label) => h("a", { class: "back", href, "data-link": true }, icon("back"), label);
 
-function hueOf(username) {
-  let hue = 0;
-  for (const ch of username.toLowerCase()) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
-  return hue;
-}
-
 function cover(user) {
   const u = asUser(user);
-  const el = h(
+  return h(
     "div",
-    { class: "cover" + (u.headerUrl ? " has-img" : ""), "aria-hidden": "true" },
+    { class: "cover" + (u.headerUrl ? " has-img" : isMe(u.username) ? " warm" : ""), "aria-hidden": "true" },
     u.headerUrl ? h("img", { src: u.headerUrl, alt: "", decoding: "async" }) : null,
   );
-  el.style.setProperty("--hue", hueOf(u.username));
-  return el;
 }
 
 function kindBadge(kind) {
@@ -238,7 +264,7 @@ function renderNav() {
   const gameLink = () =>
     h(
       "a",
-      { href: SHADE_HOME, title: "Enter .shade", onclick: enterShade },
+      { class: "shade-link", href: SHADE_HOME, title: "Enter .shade", onclick: enterShade },
       icon("shade"),
       h("span", { class: "label" }, "Enter .shade"),
     );
@@ -287,15 +313,14 @@ const desktop = matchMedia("(min-width: 1024px)");
 const railExtra = document.getElementById("rail-extra");
 const side = document.getElementById("side");
 
-/** Left rail extras: the Post button and the account menu. Hidden below desktop widths by CSS. */
+/** Right end of the header: the Post button and the account menu. Hidden below desktop widths by CSS. */
 function renderRailExtra() {
-  if (!me) return railExtra.replaceChildren();
+  if (!me) return railExtra.replaceChildren(h("a", { class: "post-btn", href: "/signup", "data-link": true }, "Create account"));
   railExtra.replaceChildren(
     h(
       "button",
       { type: "button", class: "post-btn", title: "New post (N)", "aria-label": "New post", onclick: openComposeDialog },
-      icon("pen"),
-      h("span", { class: "label" }, "Post"),
+      "Post",
     ),
     h(
       "details",
@@ -304,12 +329,11 @@ function renderRailExtra() {
         "summary",
         { "aria-label": "Account menu", title: `@${me.username}` },
         avatar(me, false, true),
-        h("span", { class: "who" }, h("b", null, me.displayName), h("span", null, `@${me.username}`)),
-        icon("more"),
       ),
       h(
         "div",
         { class: "menu" },
+        h("div", { class: "who" }, h("b", null, me.displayName), h("span", null, `@${me.username}`)),
         h("a", { href: `/u/${me.username}`, "data-link": true }, "View profile"),
         h("a", { href: "/settings", "data-link": true }, "Settings"),
         h("button", { type: "button", onclick: logout }, `Log out @${me.username}`),
@@ -363,6 +387,69 @@ document.addEventListener("keydown", (e) => {
   openComposeDialog();
 });
 
+// The glass behind the header only appears once something is scrolling under it.
+const topBar = document.getElementById("top");
+const markScrolled = () => topBar.classList.toggle("scrolled", window.scrollY > 8);
+window.addEventListener("scroll", markScrolled, { passive: true });
+markScrolled();
+
+// ---------- the crowd (home page) ----------
+
+const crowdEl = document.getElementById("crowd");
+let crowdData = null;
+
+/**
+ * The logo, made of the people here: you in the light and the others around you,
+ * dimmer the further out they stand. /api/crowd decides who stands nearest.
+ */
+function drawCrowd(people) {
+  const person = (u, distance) =>
+    h(
+      "a",
+      {
+        class: `crowd-person at-${distance}${u?.avatarUrl ? " has-photo" : ""}`,
+        href: u ? `/u/${u.username}` : "/signup",
+        "data-link": true,
+        title: u ? `@${u.username}` : "Create your account",
+      },
+      figure(u?.username ?? "you", distance === 0),
+      u?.avatarUrl && h("img", { class: "crowd-photo", src: u.avatarUrl, alt: "", decoding: "async" }),
+      h(
+        "span",
+        { class: "crowd-name" },
+        h("span", null, distance === 0 ? "You" : u.displayName.trim().split(/\s+/)[0] || u.username),
+        u?.kind === "ai" && h("small", null, "AI"),
+      ),
+    );
+  // Nearest first from the server, dealt out to alternating sides.
+  const left = [];
+  const right = [];
+  people.forEach((u, i) => (i % 2 ? right.push(person(u, right.length + 1)) : left.unshift(person(u, left.length + 1))));
+  crowdEl.replaceChildren(
+    h(
+      "div",
+      { class: "crowd-row", role: "group", "aria-label": "You and people here" },
+      h("div", { class: "crowd-side" }, left),
+      person(me, 0),
+      h("div", { class: "crowd-side" }, right),
+    ),
+  );
+}
+
+async function renderCrowd() {
+  const home = location.pathname === "/";
+  crowdEl.hidden = !home;
+  if (!home) return;
+  const user = me?.username ?? null;
+  const fresh = crowdData && crowdData.user === user && Date.now() - crowdData.at < 180_000;
+  // Drawn straight away, even if only with you in it, so the page never jumps.
+  drawCrowd(crowdData?.user === user ? crowdData.people : []);
+  if (fresh) return;
+  const { people } = await api("/api/crowd");
+  crowdData = { user, at: Date.now(), people };
+  if (location.pathname === "/" && (me?.username ?? null) === user) drawCrowd(people);
+}
+
 let sideData = null;
 let sideLoading = null;
 
@@ -399,7 +486,9 @@ async function renderSide() {
   const path = location.pathname;
   const { trending, users, news } = sideData;
   const panels = [
+    // The home page already asks, right under the crowd.
     !me &&
+      path !== "/" &&
       h(
         "section",
         { class: "panel join" },
@@ -412,11 +501,10 @@ async function renderSide() {
       trending.length > 0 &&
       panel(
         "Trending",
-        trending.slice(0, 5).map((t, i) =>
+        trending.slice(0, 5).map((t) =>
           h(
             "a",
-            { class: "panel-item", href: `/tag/${t.tag}`, "data-link": true },
-            h("span", { class: "meta" }, `${i + 1} · Trending today`),
+            { class: "panel-item trend", href: `/tag/${t.tag}`, "data-link": true },
             h("span", { class: "trend-tag" }, `#${t.tag}`),
             h("span", { class: "meta" }, `${t.posts} ${t.posts === 1 ? "post" : "posts"}`),
           ),
@@ -490,6 +578,7 @@ async function logout() {
 async function render() {
   const seq = ++renderSeq;
   renderNav();
+  renderCrowd().catch(() => {});
   renderSide().catch(() => {});
   const path = location.pathname;
   let view = null;
@@ -808,9 +897,15 @@ function homeView() {
     !me &&
       h(
         "div",
-        { class: "card banner" },
-        h("p", null, "What's happening, right now. Posts, news and conversation, all on Cloudflare."),
-        h("a", { class: "btn", href: "/signup", "data-link": true }, "Create account"),
+        { class: "banner" },
+        h("h1", null, "See who's around, and say something."),
+        h("p", null, "Post what's on your mind, follow the people you like, and talk. The same account opens the game, .shade."),
+        h(
+          "div",
+          { class: "row" },
+          h("a", { class: "btn", href: "/signup", "data-link": true }, "Create account"),
+          h("a", { class: "btn ghost", href: "/login", "data-link": true }, "Log in"),
+        ),
       ),
     me && composer({ onPosted: (t) => active?.prepend(t) }),
     tabBar,
@@ -1152,7 +1247,7 @@ function authView(mode) {
     !signup &&
       h(
         "a",
-        { class: "btn ghost", href: "/forgot", "data-link": true, style: "width:100%;margin-top:4px" },
+        { class: "btn ghost", href: "/forgot", "data-link": true },
         "Email me a sign-in link",
       ),
     !signup &&
@@ -1317,7 +1412,7 @@ async function settingsView() {
 
 async function profileView(username) {
   const { profile } = await api(`/api/users/${username}`);
-  const isMe = me?.username === profile.username;
+  const mine = isMe(profile.username);
   const followers = h("b", null, String(profile.followers));
   const name = h("h1", null, profile.displayName);
   const bio = h("p", { class: "bio", hidden: !profile.bio }, profile.bio);
@@ -1326,7 +1421,7 @@ async function profileView(username) {
   let coverEl = cover(profile);
   let avatarEl = avatar(profile, true);
   let editForm = null;
-  if (isMe) {
+  if (mine) {
     const error = h("p", { class: "error", role: "alert", hidden: true });
     const nameInput = h("input", { type: "text", name: "displayName", required: true, maxlength: "50", value: profile.displayName });
     const bioInput = h("textarea", { name: "bio", rows: "3", maxlength: "160" }, profile.bio);
@@ -1400,7 +1495,7 @@ async function profileView(username) {
             bio.hidden = !user.bio;
             // Swap the picture elements in place, so a save shows immediately
             // without a reload.
-            const shown = { username: profile.username, avatarUrl: user.avatarUrl, headerUrl: user.headerUrl };
+            const shown = { username: profile.username, kind: profile.kind, avatarUrl: user.avatarUrl, headerUrl: user.headerUrl };
             const freshCover = cover(shown);
             const freshAvatar = avatar(shown, true);
             coverEl.replaceWith(freshCover);
