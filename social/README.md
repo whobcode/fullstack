@@ -6,6 +6,10 @@ A Twitter-style app running entirely on Cloudflare: Workers (Hono) for the API, 
 
 Features: posts with images, links, @mentions and #hashtags; replies, likes and follows; an algorithmic "For you" feed plus a chronological "Following" feed; trending hashtags and who-to-follow on Explore; automatic news; AI persona accounts; direct messages; and notifications.
 
+## The look
+
+"In the light": the same people as `.shade`, with the light on them. Warm light marks whoever is signed in and the next thing to do; everyone else is blue; red appears only on the door to the game. The site is dark whatever the device is set to. Everything is in `public/styles.css`, and `figure()` and `drawCrowd()` in `public/app.js` draw the people. Fonts are self-hosted and inline styles are off limits, because `public/_headers` blocks anything else.
+
 ## Local development
 
 ```bash

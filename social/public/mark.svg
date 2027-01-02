@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 70">
+  <!-- The group from icon.svg, turned for a dark page: whoever is in front is lit, and the light falls off behind them. -->
+  <g fill="#3d6384">
+    <circle cx="16" cy="25" r="9"/><path d="M1 56c0-12 6-19 15-19s15 7 15 19z"/>
+    <circle cx="72" cy="25" r="9"/><path d="M57 56c0-12 6-19 15-19s15 7 15 19z"/>
+  </g>
+  <g fill="#82b6df">
+    <circle cx="28" cy="23" r="11"/><path d="M10 61c0-15 7-24 18-24s18 9 18 24z"/>
+    <circle cx="60" cy="23" r="11"/><path d="M42 61c0-15 7-24 18-24s18 9 18 24z"/>
+  </g>
+  <g fill="#ffe3a3" stroke="#0b141e" stroke-width="2.5">
+    <path d="M20 69c0-18 9-29 24-29s24 11 24 29z"/><circle cx="44" cy="23" r="15"/>
+  </g>
+</svg>

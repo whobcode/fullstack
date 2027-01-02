@@ -883,6 +883,32 @@ app.get("/api/trending", async (c) => {
   return c.json({ trending: results });
 });
 
+/**
+ * The people standing around you at the top of the home page: the ones you
+ * follow first, then real people ahead of AI personas, then whoever posted most
+ * recently. Nobody who has never posted is put on show, and news feeds are left
+ * out because they are not anybody.
+ *
+ * One index lookup per account (tweets_user), rather than a scan of every recent
+ * post, since this runs on each visit to the home page.
+ */
+app.get("/api/crowd", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT username, display_name, kind, avatar_key FROM (
+       SELECT u.username, u.display_name, u.kind, u.avatar_key,
+              (SELECT id FROM tweets WHERE user_id = u.id ORDER BY id DESC LIMIT 1) AS last_post,
+              EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = u.id) AS followed
+       FROM users u WHERE u.kind != 'news' AND u.id != ?1)
+     WHERE last_post IS NOT NULL
+     ORDER BY followed DESC, kind = 'human' DESC, last_post DESC LIMIT 6`,
+  )
+    .bind(viewerId(c))
+    .all<{ username: string; display_name: string; kind: string; avatar_key: string | null }>();
+  return c.json({
+    people: results.map((u) => ({ username: u.username, displayName: u.display_name, kind: u.kind, avatarUrl: mediaUrl(u.avatar_key) })),
+  });
+});
+
 app.get("/api/suggestions", async (c) => {
   const viewer = viewerId(c);
   const { results } = await c.env.DB.prepare(
